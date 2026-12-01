@@ -1,0 +1,31 @@
+name: Build NetMon.exe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        shell: cmd
+        run: |
+          python -m pip install pyinstaller
+          python -m PyInstaller --noconfirm --clean --onefile --name NetMon --icon NetMon.ico --add-data "dashboard.html;." --add-data "dashboard-map.html;." --add-data "login.html;." --add-data "welcome.html;." --add-data "logo.png;." --add-data "favicon.png;." netmon.py
+          mkdir release
+          copy dist\NetMon.exe release\
+          copy stop.bat release\
+          copy autostart-on.bat release\
+          copy autostart-off.bat release\
+          copy create-desktop-shortcut.bat release\
+          copy README.txt release\
+          copy config.example.json release\
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NetMon-Windows
+          path: release/
+
