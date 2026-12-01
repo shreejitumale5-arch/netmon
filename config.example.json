@@ -1,0 +1,195 @@
+{
+  "interval_seconds": 30,
+  "fail_threshold": 3,
+  "timeout_seconds": 3,
+  "latency_warn_ms": 150,
+  "heartbeat_hours": 24,
+  "retention_days": 30,
+  "dashboard": {
+    "title": "Network Monitor",
+    "company": "Your Company Name",
+    "port": 8080,
+    "bind": "0.0.0.0",
+    "developer": ""
+  },
+  "head_office_internet_check": {
+    "enabled": false,
+    "hosts": [
+      "1.1.1.1",
+      "8.8.8.8"
+    ]
+  },
+  "alerts": {
+    "email": {
+      "enabled": false,
+      "smtp_host": "mail.yourcompany.local",
+      "smtp_port": 25,
+      "starttls": false,
+      "username": "",
+      "password": "",
+      "from": "netmon@yourcompany.local",
+      "to": [
+        "you@yourcompany.local"
+      ]
+    },
+    "telegram": {
+      "enabled": false,
+      "bot_token": "123456:ABC-TOKEN",
+      "chat_id": "123456789"
+    },
+    "ntfy": {
+      "enabled": false,
+      "server": "https://ntfy.sh",
+      "topic": "change-this-secret-topic"
+    },
+    "command": {
+      "enabled": false,
+      "run": "python send_sms.py"
+    }
+  },
+  "ad_ports": [
+    389,
+    53,
+    88
+  ],
+  "website_timeout_seconds": 10,
+  "website_slow_ms": 3000,
+  "websites": [
+    {
+      "name": "ERP Portal",
+      "url": "http://10.1.0.21/",
+      "server": "Head Office|ERP Server"
+    },
+    {
+      "name": "Company Website",
+      "url": "https://www.yourcompany.com",
+      "ssl_check": true
+    }
+  ],
+  "sites": [
+    {
+      "name": "Head Office",
+      "firewall": {
+        "host": "203.0.113.10"
+      },
+      "ad": [
+        {
+          "name": "AD1",
+          "host": "10.1.0.10"
+        },
+        {
+          "name": "AD2",
+          "host": "10.1.0.11"
+        }
+      ],
+      "servers": [
+        {
+          "name": "File Server",
+          "host": "10.1.0.20",
+          "ports": [
+            445
+          ]
+        },
+        {
+          "name": "ERP Server",
+          "host": "10.1.0.21",
+          "ports": [
+            1433
+          ],
+          "urls": [
+            "http://10.1.0.21/"
+          ]
+        },
+        {
+          "name": "Mail Server",
+          "host": "10.1.0.22",
+          "ports": [
+            25,
+            443
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Office-2",
+      "firewall": {
+        "host": "203.0.113.20"
+      },
+      "ad": [
+        {
+          "name": "AD1",
+          "host": "10.2.0.10"
+        },
+        {
+          "name": "AD2",
+          "host": "10.2.0.11"
+        }
+      ],
+      "devices": [
+        {
+          "name": "Core Switch",
+          "host": "10.2.0.2",
+          "kind": "Switch"
+        },
+        {
+          "name": "HP Printer",
+          "host": "10.2.0.50",
+          "kind": "Printer",
+          "ports": [
+            9100
+          ]
+        },
+        {
+          "name": "Reception PC",
+          "host": "10.2.0.31",
+          "kind": "PC"
+        }
+      ]
+    },
+    {
+      "name": "Office-3",
+      "firewall": {
+        "host": "203.0.113.30"
+      },
+      "ad": [
+        {
+          "name": "AD1",
+          "host": "10.3.0.10"
+        },
+        {
+          "name": "AD2",
+          "host": "10.3.0.11"
+        }
+      ],
+      "servers": [
+        {
+          "name": "Branch Server",
+          "host": "10.3.0.20",
+          "ports": [
+            3389
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Office-4",
+      "firewall": {
+        "host": "203.0.113.40",
+        "ping": false,
+        "ports": [
+          443
+        ]
+      },
+      "ad": [
+        {
+          "name": "AD1",
+          "host": "10.4.0.10"
+        },
+        {
+          "name": "AD2",
+          "host": "10.4.0.11"
+        }
+      ]
+    }
+  ]
+}

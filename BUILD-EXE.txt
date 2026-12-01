@@ -1,0 +1,19 @@
+HOW TO GET NetMon.exe
+=====================
+I could not build the .exe for you: a Windows .exe can only be built on Windows. Two easy ways,
+and neither needs Python on the PCs that will RUN NetMon:
+
+A) FREE, NO PYTHON ANYWHERE - GitHub builds it for you (about 3 minutes)
+   1. Make a free account at github.com and create a new PRIVATE repository.
+   2. Upload ALL files from this folder into it (Add file > Upload files; include the hidden
+      ".github" folder - if you cannot, create the file .github/workflows/build-exe.yml and paste
+      its content from this folder).
+   3. Open the "Actions" tab > "Build NetMon.exe" > "Run workflow".
+   4. When it turns green, open the run and download "NetMon-Windows" at the bottom.
+      Unzip it: NetMon.exe is inside. Copy that folder to any Windows PC.
+
+B) Any one PC that has Python: double-click build-exe.bat. It creates the folder "release"
+   containing NetMon.exe. Python is needed only for this one build.
+
+Windows SmartScreen / antivirus: a new unsigned .exe may show "Windows protected your PC".
+Click "More info" > "Run anyway". (Signing it needs a paid code-signing certificate.)

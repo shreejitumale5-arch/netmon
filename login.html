@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in - Network Monitor</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<script>
+(function(){try{var m=localStorage.getItem('netmon-theme')||'auto';var l=m==='light'||(m==='auto'&&window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches);document.documentElement.setAttribute('data-theme',l?'light':'dark');}catch(e){}})();
+</script>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0b121a; --panel:#141d28; --line:#2a3a4b; --text:#e3ebf3; --muted:#8497ab;
+  --accent:#f2c230; --accent-h:#ffd24d; --accent-text:#1b1500; --err:#ff8f8f; --err-bg:rgba(238,75,75,.14);
+  --glow:rgba(242,194,48,.10); --grid:rgba(120,160,200,.05); --shadow:0 20px 60px rgba(0,0,0,.5);
+  --font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+:root[data-theme=light]{
+  color-scheme:light;
+  --bg:#eef2f7; --panel:#ffffff; --line:#d3dce6; --text:#16202a; --muted:#566a7e;
+  --accent:#e8b400; --accent-h:#f5c518; --accent-text:#1b1500; --err:#a61e1e; --err-bg:rgba(198,40,40,.09);
+  --glow:rgba(232,180,0,.14); --grid:rgba(40,90,150,.06); --shadow:0 20px 50px rgba(30,60,100,.16);
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;font:15px/1.45 var(--font);color:var(--text);background:var(--bg)}
+body{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;
+  background-image:radial-gradient(900px 500px at 50% -10%,var(--glow),transparent 70%),
+    linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:auto,36px 36px,36px 36px}
+.card{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:34px 34px 28px;box-shadow:var(--shadow)}
+.brand{display:flex;flex-direction:column;align-items:center;text-align:center;margin-bottom:26px}
+.brand img{width:92px;height:auto;display:block;margin-bottom:14px}
+.brand h1{margin:0;font-size:19px;font-weight:700;letter-spacing:.2px;line-height:1.3}
+.brand p{margin:6px 0 0;color:var(--muted);font-size:13.5px;letter-spacing:.8px;text-transform:uppercase}
+label{display:block;font-size:13px;color:var(--muted);margin:0 0 6px}
+.field{margin-bottom:16px}
+.inp{position:relative}
+input{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:11px 13px;color:var(--text);font:inherit}
+input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.show{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--muted);cursor:pointer;padding:6px 8px;border-radius:6px;font-size:12.5px}
+.show:hover{color:var(--text)}
+#pw{padding-right:62px}
+button.go{width:100%;margin-top:6px;background:var(--accent);color:var(--accent-text);border:0;border-radius:8px;padding:12px;font:inherit;font-weight:700;cursor:pointer;letter-spacing:.2px}
+button.go:hover{background:var(--accent-h)}
+button.go:disabled{opacity:.6;cursor:wait}
+.err{min-height:20px;margin:12px 0 0;color:var(--err);font-size:13.5px}
+.err.show{background:var(--err-bg);border-radius:8px;padding:9px 12px}
+.foot{margin-top:22px;color:var(--muted);font-size:12.5px;text-align:center}
+.by{display:inline-block;margin-top:6px}.by b{color:var(--text);letter-spacing:.8px}
+.theme{margin-top:10px;background:none;border:1px solid var(--line);color:var(--muted);border-radius:6px;padding:4px 12px;cursor:pointer;font-size:12.5px}
+.theme:hover{color:var(--text)}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="brand">
+    <img src="/logo.png" alt="Company logo">
+    <h1 id="company">Network Monitor</h1>
+    <p>Network Monitor</p>
+  </div>
+  <form id="f" autocomplete="on">
+    <div class="field"><label for="u">User ID</label><input id="u" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus></div>
+    <div class="field"><label for="pw">Password</label>
+      <div class="inp"><input id="pw" name="password" type="password" autocomplete="current-password" required><button class="show" type="button" id="show" aria-label="Show password">Show</button></div></div>
+    <button class="go" id="go" type="submit">Sign in</button>
+    <div class="err" id="err" role="alert"></div>
+  </form>
+</main>
+<div class="foot">&copy; <span id="yr"></span> <span id="company2"></span><br><span class="by" id="by" hidden>Developed by <b class="dev-by"></b></span><br>
+  <button class="theme" id="theme" type="button">Theme: Auto</button></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+$('#yr').textContent = new Date().getFullYear();
+
+fetch('/api/brand').then(r => r.json()).then(b => {
+  if (b.company){ $('#company').textContent = b.company; $('#company2').textContent = b.company; }
+  if (b.developer){ document.querySelectorAll('.dev-by').forEach(e => { e.textContent = b.developer; }); $('#by').hidden = false; }
+  if (b.needs_setup) location.replace('/setup');
+}).catch(() => {});
+
+let mode = 'auto';
+try { mode = localStorage.getItem('netmon-theme') || 'auto'; } catch (e) {}
+function applyTheme(){
+  const light = mode === 'light' || (mode === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
+  document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+  $('#theme').textContent = 'Theme: ' + {auto:'Auto', light:'Light', dark:'Dark'}[mode];
+}
+$('#theme').onclick = () => { mode = {auto:'light', light:'dark', dark:'auto'}[mode]; try { localStorage.setItem('netmon-theme', mode); } catch (e) {} applyTheme(); };
+applyTheme();
+
+$('#show').onclick = () => {
+  const p = $('#pw'), on = p.type === 'password';
+  p.type = on ? 'text' : 'password';
+  $('#show').textContent = on ? 'Hide' : 'Show';
+  $('#show').setAttribute('aria-label', on ? 'Hide password' : 'Show password');
+};
+function nextUrl(){
+  const n = new URLSearchParams(location.search).get('next');
+  return n && /^\/[^\/\\]/.test(n) ? n : '/';
+}
+$('#f').onsubmit = async e => {
+  e.preventDefault();
+  const err = $('#err'), btn = $('#go');
+  err.textContent = ''; err.classList.remove('show');
+  btn.disabled = true; btn.textContent = 'Signing in...';
+  try{
+    const r = await fetch('/api/login', {method:'POST', headers:{'Content-Type':'application/json','X-NetMon':'1'},
+      body: JSON.stringify({user: $('#u').value.trim(), password: $('#pw').value})});
+    let j = {}; try { j = await r.json(); } catch (x) {}
+    if (r.ok){ location.replace(nextUrl()); return; }
+    err.textContent = j.error || 'Sign-in failed.'; err.classList.add('show');
+    $('#pw').select();
+  }catch(x){
+    err.textContent = 'Cannot reach the monitor service. Is NetMon running?'; err.classList.add('show');
+  }
+  btn.disabled = false; btn.textContent = 'Sign in';
+};
+</script>
+</body>
+</html>

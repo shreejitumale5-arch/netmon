@@ -1,0 +1,1583 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Monitor</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<script>
+/* apply saved theme before first paint (no flash) */
+(function(){try{var m=localStorage.getItem('netmon-theme')||'auto';var l=m==='light'||(m==='auto'&&window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches);document.documentElement.setAttribute('data-theme',l?'light':'dark');}catch(e){}})();
+</script>
+<style>
+:root{
+  color-scheme:dark;
+  --ink:#0d131a; --panel:#141c26; --panel2:#1a2430; --line:#263443; --line2:#31424f;
+  --text:#dce5ee; --muted:#8294a6;
+  --up:#2fb872; --warn:#e8a317; --down:#ee4b4b; --unknown:#66788a;
+  --up-bg:rgba(47,184,114,.12); --warn-bg:rgba(232,163,23,.13); --down-bg:rgba(238,75,75,.16);
+  --down-text:#ffb4b4; --warn-text:#f5cf7a; --plot:#7fb4e6; --fail:#ee4b4b;
+  --plot2:#f0a24a; --overlay:rgba(3,7,12,.72); --btn:#2b6cb0; --btn-h:#3478c2; --shadow:0 8px 30px rgba(0,0,0,.45);
+  --font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+:root[data-theme=light]{
+  color-scheme:light;
+  --ink:#edf1f6; --panel:#ffffff; --panel2:#f2f5f9; --line:#d7dfe8; --line2:#c4cfdb;
+  --text:#16202a; --muted:#566a7e;
+  --up:#14803f; --warn:#9a6700; --down:#c62828; --unknown:#7a8b9c;
+  --up-bg:rgba(20,128,63,.10); --warn-bg:rgba(154,103,0,.11); --down-bg:rgba(198,40,40,.09);
+  --down-text:#a61e1e; --warn-text:#7a5200; --plot:#2563a8; --fail:#c62828;
+  --plot2:#c25a00; --overlay:rgba(20,30,45,.45); --btn:#2563a8; --btn-h:#1e5490; --shadow:0 8px 30px rgba(30,50,80,.18);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--ink);color:var(--text);font:14px/1.45 var(--font)}
+body{min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--plot);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* header */
+header{display:flex;align-items:center;gap:20px;padding:10px 24px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+header h1{margin:0;font-size:17px;font-weight:650;letter-spacing:.2px}
+nav{display:flex;gap:4px}
+nav button{background:none;border:0;padding:7px 14px;border-radius:6px;cursor:pointer;color:var(--muted)}
+nav button[aria-selected=true]{background:var(--panel2);color:var(--text)}
+.spacer{flex:1}
+.hdr-r{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;flex-wrap:wrap}
+.tgl{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 11px;cursor:pointer;color:var(--text);text-decoration:none;font-size:13px;display:inline-flex;align-items:center;gap:6px}
+.tgl[aria-pressed=true]{border-color:var(--up);color:var(--up)}
+.tgl.alerts-off{border-color:var(--down);color:var(--down);background:var(--down-bg);font-weight:600}
+#conn{display:none;background:var(--down-bg);color:var(--down-text);padding:8px 24px;border-bottom:1px solid var(--down)}
+#paused{display:none;background:var(--warn-bg);color:var(--warn-text);padding:8px 24px;border-bottom:1px solid var(--warn)}
+
+main{padding:20px 24px 48px;max-width:1700px;margin:0 auto}
+
+/* summary */
+.summary{display:grid;grid-template-columns:repeat(3,minmax(150px,1.1fr)) repeat(3,minmax(130px,1fr));gap:12px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.tile .v{font-size:34px;font-weight:700;line-height:1.05}
+.tile .l{color:var(--muted);margin-top:4px}
+.tile.s-down{background:var(--down-bg);border-color:var(--down)} .tile.s-down .v{color:var(--down)}
+.tile.s-warn{background:var(--warn-bg);border-color:var(--warn)} .tile.s-warn .v{color:var(--warn)}
+.tile.s-up{background:var(--up-bg);border-color:var(--up)} .tile.s-up .v{color:var(--up)}
+.tile.zero .v{color:var(--muted)} .tile.zero{background:var(--panel);border-color:var(--line)}
+.tile .v small{font-size:15px;font-weight:500;color:var(--muted);margin-left:3px}
+
+/* health strip */
+.strip{margin:18px 0 6px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:flex-end}
+.strip .grp{display:flex;flex-direction:column;gap:5px}
+.strip .gn{font-size:12px;color:var(--muted)}
+.strip .blocks{display:flex;gap:3px;flex-wrap:wrap}
+.strip button{width:20px;height:26px;border:0;border-radius:3px;cursor:pointer;padding:0;background:var(--unknown)}
+.strip button.s-up{background:var(--up)} .strip button.s-warn{background:var(--warn)}
+.strip button.s-down{background:var(--down);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.strip button.s-down{animation:none}}
+
+/* toolbar */
+.toolbar{display:flex;gap:10px;margin:18px 0 12px;align-items:center;flex-wrap:wrap}
+.seg button{background:var(--panel);border:1px solid var(--line);padding:6px 14px;cursor:pointer;color:var(--muted)}
+.seg button:first-child{border-radius:6px 0 0 6px}
+.seg button:last-child{border-radius:0 6px 6px 0;border-left:0}
+.seg button[aria-pressed=true]{background:var(--panel2);color:var(--text)}
+.fsel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px;color:var(--text)}
+.btn{background:var(--btn);border:1px solid var(--btn);color:#fff;border-radius:6px;padding:7px 16px;cursor:pointer;font-weight:600}
+.btn:hover{background:var(--btn-h)}
+.btn.ghost{background:var(--panel2);border-color:var(--line2);color:var(--text);font-weight:400}
+.btn.ghost:hover{background:var(--line)}
+.btn.on{background:var(--up);border-color:var(--up)}
+.btn.danger{background:none;border:1px solid var(--line2);color:var(--down-text);padding:4px 11px;font-weight:400}
+.btn.sm{padding:3px 10px;font-size:13px}
+.hint{color:var(--muted)}
+#arrhint{display:none;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:9px 14px;margin-bottom:12px;color:var(--muted)}
+
+/* site panels */
+#sites{display:grid;grid-template-columns:repeat(auto-fit,minmax(580px,1fr));gap:16px}
+.site{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;border-top:3px solid var(--unknown)}
+.site.s-up{border-top-color:var(--up)} .site.s-warn{border-top-color:var(--warn)} .site.s-down{border-top-color:var(--down)}
+.site.dropsite{outline:2px dashed var(--plot)}
+.site.dragging{opacity:.45}
+.site-h{display:flex;align-items:center;gap:12px;padding:11px 16px;border-bottom:1px solid var(--line)}
+.site-h[draggable=true]{cursor:grab}
+.site-h h2{margin:0;font-size:15px;font-weight:650}
+.site-h .sub{color:var(--muted);font-size:12.5px}
+.pill{margin-left:auto;font-size:12px;font-weight:600;padding:2px 10px;border-radius:99px;background:var(--panel2);color:var(--muted)}
+.s-up>.site-h .pill{background:var(--up-bg);color:var(--up)}
+.s-warn>.site-h .pill{background:var(--warn-bg);color:var(--warn)}
+.s-down>.site-h .pill{background:var(--down-bg);color:var(--down)}
+.smv{display:flex;gap:3px}
+.mv{display:flex;flex-direction:column;gap:2px}
+.mvb{background:var(--panel2);border:1px solid var(--line2);border-radius:4px;width:24px;height:18px;font-size:9px;line-height:1;cursor:pointer;color:var(--text);padding:0}
+.mvb:hover{background:var(--line)}
+
+.dev{display:grid;grid-template-columns:30px minmax(150px,1.2fr) 84px 60px minmax(110px,2fr) 34px;gap:10px;align-items:center;
+  padding:9px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+.dev:last-child{border-bottom:0}
+.dev:hover{background:var(--panel2)}
+.dev.s-down{background:var(--down-bg)} .dev.s-warn{background:var(--warn-bg)}
+.dev.arr{cursor:grab}
+.dev.dragging{opacity:.4}
+.dev.dropbefore{box-shadow:inset 0 3px 0 var(--plot)} .dev.dropafter{box-shadow:inset 0 -3px 0 var(--plot)}
+.lead{display:flex;align-items:center;justify-content:center}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--unknown)}
+.dev.s-up .dot{background:var(--up)} .dev.s-warn .dot{background:var(--warn)} .dev.s-down .dot{background:var(--down)}
+.dn{display:flex;gap:10px;align-items:center;min-width:0}
+.dn .ico{color:var(--muted);width:20px;height:20px}
+.dn b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dn small{color:var(--muted);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dn .since{color:var(--down);font-size:12px;margin-left:6px;font-weight:500}
+.dev.s-warn .dn .since{color:var(--warn)}
+.ms{text-align:right;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:2px 8px;border-radius:99px;background:var(--panel2);border:1px solid var(--line2);color:var(--muted)}
+.chip i{width:7px;height:7px;border-radius:50%;background:var(--unknown)}
+.chip.s-up i{background:var(--up)} .chip.s-warn i{background:var(--warn)} .chip.s-down i{background:var(--down)}
+.chip.s-down{color:var(--down-text);border-color:var(--down)} .chip.s-warn{color:var(--warn-text);border-color:var(--warn)}
+.bell{background:none;border:1px solid transparent;border-radius:6px;padding:5px;cursor:pointer;color:var(--up);display:inline-flex}
+.bell:hover{background:var(--panel2);border-color:var(--line2)}
+.bell.off{color:var(--muted)} .bell.snz{color:var(--warn)}
+.spark{display:block}
+.sp-line{fill:none;stroke:var(--plot);stroke-width:1.4;stroke-linejoin:round}
+.sp-fail{fill:var(--fail)}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+
+/* tables */
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+th,td{padding:9px 14px;text-align:left;border-bottom:1px solid var(--line)}
+th{background:var(--panel2);font-weight:600;color:var(--muted);font-size:13px}
+tr:last-child td{border-bottom:0}
+.lv{font-weight:650}.lv.DOWN{color:var(--down)}.lv.WARN{color:var(--warn)}.lv.UP{color:var(--up)}
+.tablewrap{overflow-x:auto}
+.webtable td{vertical-align:middle}
+.webtable tbody tr{cursor:pointer}
+.webtable tbody tr:hover td{background:var(--panel2)}
+.webtable .url{color:var(--muted);word-break:break-all}
+.webtable small{color:var(--muted)}
+.srv{display:inline-flex;align-items:center;gap:7px}
+.srv i{width:8px;height:8px;border-radius:50%;background:var(--unknown)}
+.srv.s-up i{background:var(--up)} .srv.s-warn i{background:var(--warn)} .srv.s-down i{background:var(--down)}
+.tag{font-size:11.5px;padding:1px 7px;border-radius:99px;background:var(--down-bg);color:var(--down-text);margin-left:6px}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin-bottom:14px}
+.mutedlist{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+
+/* modal */
+#modal{position:fixed;inset:0;background:var(--overlay);display:none;align-items:flex-start;justify-content:center;padding:4vh 16px;overflow:auto;z-index:10}
+#modal.open{display:flex}
+.card{background:var(--panel);border:1px solid var(--line2);border-radius:10px;width:min(940px,100%);padding:20px 22px;box-shadow:var(--shadow)}
+.card-h{display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.card-h h3{margin:0;font-size:18px}
+.card-h .x{margin-left:auto;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 12px;cursor:pointer}
+.sens{width:100%;margin-bottom:14px}
+.sens tr{cursor:pointer}
+.sens tr.sel td{background:var(--panel2)}
+.sens td{padding:8px 12px}
+.range{display:flex;gap:6px;margin-bottom:8px;align-items:center;flex-wrap:wrap}
+.range button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 12px;cursor:pointer;color:var(--muted)}
+.range button[aria-pressed=true]{color:var(--text);border-color:var(--plot)}
+.range .up{margin-left:auto;color:var(--muted)}
+svg text{fill:var(--muted);font:11px var(--font)}
+.ch-grid{stroke:var(--line)} .ch-line{fill:none;stroke:var(--plot);stroke-width:1.6;stroke-linejoin:round}
+.ch-band{fill:var(--fail);opacity:.28} .ch-dot{fill:var(--plot)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:14px}
+.facts div{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+.facts small{display:block;color:var(--muted);font-size:12px}
+.facts a{color:var(--plot);word-break:break-all}
+
+/* forms */
+.form{display:grid;gap:12px;max-width:600px}
+.form label{display:grid;gap:5px;color:var(--muted);font-size:13px}
+.form input[type=text],.form input[type=password],.form select,.alarmbox select{background:var(--ink);border:1px solid var(--line2);border-radius:6px;padding:9px 11px;color:var(--text)}
+.form .chk,.alarmbox .chk{display:flex;align-items:center;gap:8px;color:var(--text)}
+.form .err{color:var(--down-text);min-height:1.2em}
+.form .btns{display:flex;gap:8px}
+.form small,.alarmbox small{color:var(--muted)}
+.alarmbox{border:1px solid var(--line2);border-radius:8px;padding:12px 14px;display:grid;gap:10px;background:var(--panel2);margin-bottom:14px}
+.alarmbox.off .alarmopts{opacity:.45}
+.alarmopts{display:grid;gap:10px}
+.alarmbox label{display:grid;gap:5px;color:var(--muted);font-size:13px}
+.alarmbox h4{margin:0;font-size:14px}
+.snooze{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;color:var(--muted)}
+.msg{color:var(--up);min-height:1.2em}
+
+/* office tiles: ring = how many are running fine */
+.otiles{margin:18px 0 8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(262px,1fr));gap:14px}
+.otile{all:unset;box-sizing:border-box;cursor:pointer;background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--accent,var(--unknown));border-radius:14px;padding:16px 18px;display:flex;gap:16px;align-items:center;min-height:150px;transition:transform .12s,border-color .12s}
+.otile:hover{border-color:var(--line2);border-top-color:var(--accent,var(--unknown));transform:translateY(-2px)}
+.otile:focus-visible{outline:2px solid var(--plot);outline-offset:2px}
+.otile.s-up{--accent:var(--up)} .otile.s-warn{--accent:var(--warn)} .otile.s-down{--accent:var(--down)} .otile.s-unknown{--accent:var(--unknown)}
+.otile .ring{flex:none}
+.ring circle{fill:none;stroke-width:11}
+.ring .rbg{stroke:var(--line2)}
+.otile.s-down .rbg{stroke:var(--down)} .otile.s-warn .rbg{stroke:var(--warn)}
+.ring .rfg{stroke:var(--up)}
+.ring text{font:700 22px var(--font);fill:var(--text)}
+.ot{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ot b{font-size:16px;line-height:1.25;color:var(--text);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+.ot .st{font-size:14px;font-weight:600;color:var(--accent,var(--muted))}
+.ot .sb{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+html.tv .otile{padding:22px 24px;min-height:176px} html.tv .otile .ring{width:112px;height:112px} html.tv .ot b{font-size:19px} html.tv .ot .st{font-size:16px}
+#modal.open .card{animation:pop .16s ease-out}
+@keyframes pop{from{transform:scale(.96);opacity:0}}
+@media (prefers-reduced-motion:reduce){#modal.open .card{animation:none}.otile{transition:none}}
+.ro #adddev,.ro #addweb,.ro #arrange,.ro #arrhint,.ro .alarmbox,.ro [data-del],.ro [data-deldev],.ro #editdev,.ro #snmp-setup,.ro [data-snooze],.ro .snmpbar button{display:none!important}
+.ro .bell,.ro #galarm{pointer-events:none;opacity:.6}
+.rolebadge{font-size:11px;padding:1px 7px;border-radius:99px;background:var(--panel2);border:1px solid var(--line2);color:var(--muted);margin-left:6px}
+.urow{display:grid;grid-template-columns:1fr auto auto auto;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.urow select{background:var(--ink);border:1px solid var(--line2);border-radius:6px;padding:6px 8px;color:var(--text)}
+.logoedit{display:flex;gap:14px;align-items:center}
+.logoedit img{width:64px;height:64px;object-fit:contain;background:var(--ink);border:1px solid var(--line2);border-radius:8px}
+.credit{text-align:center;color:var(--muted);font-size:12.5px;padding:18px 0 26px;border-top:1px solid var(--line);margin-top:6px}
+.credit b{color:var(--text);letter-spacing:.8px}
+/* share */
+.shbtn{margin-left:10px}
+html.tv .shbtn,html.tv #shareall{display:none}
+.card-h .x + .x{margin-left:0}
+.sharebox{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.shimg{width:100%;max-height:360px;object-fit:contain;border:1px solid var(--line);border-radius:10px;background:#fff}
+.sharebox textarea{width:100%;min-height:210px;resize:vertical;background:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:10px 12px;color:var(--text);font:13.5px/1.5 ui-monospace,Consolas,monospace}
+.shbtns{display:flex;gap:8px;flex-wrap:wrap}
+.shbtns .btn{padding:7px 14px}
+.btn.wa{background:#1f9d55;border-color:#1f9d55}.btn.wa:hover{background:#25b362}
+/* office window */
+.site-h.clickable{cursor:pointer}
+.site-h.clickable:hover h2{text-decoration:underline}
+.ofc{cursor:pointer;text-decoration:underline dotted}
+.ofc:hover{color:var(--plot)}
+.strip .gn[data-office]{cursor:pointer}
+.strip .gn[data-office]:hover{color:var(--text);text-decoration:underline}
+.agroup{margin-bottom:14px}
+.agroup h4{margin:0 0 6px;font-size:12.5px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);display:flex;gap:8px;align-items:center}
+.cnt{background:var(--down-bg);color:var(--down-text);border-radius:99px;padding:0 8px;font-size:12px;letter-spacing:0}
+.prow{display:grid;grid-template-columns:12px minmax(110px,1fr) minmax(120px,1.4fr) auto;gap:12px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--down);border-radius:8px;padding:9px 12px;margin-bottom:6px;cursor:pointer}
+.prow.s-warn{border-left-color:var(--warn)}
+.prow:hover{border-color:var(--line2)}
+.prow .dot{background:var(--down)} .prow.s-warn .dot{background:var(--warn)}
+.prow .why{color:var(--muted)} .prow .sn{color:var(--muted);font-size:12.5px;display:block}
+.prow .since{color:var(--down-text);font-size:12.5px;white-space:nowrap} .prow.s-warn .since{color:var(--warn-text)}
+.okbox{background:var(--up-bg);border:1px solid var(--up);border-radius:8px;padding:12px 14px;margin-bottom:14px}
+.mini{display:grid;grid-template-columns:12px 20px 1fr auto auto;gap:10px;align-items:center;padding:7px 6px;border-top:1px solid var(--line);cursor:pointer}
+.mini:hover{background:var(--panel2)}
+.mini .dot{background:var(--unknown)} .mini.s-up .dot{background:var(--up)} .mini.s-warn .dot{background:var(--warn)} .mini.s-down .dot{background:var(--down)}
+.mini small{color:var(--muted)}
+/* brand + user menu */
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit}
+.brand img{height:40px;width:auto;display:block}
+.bt{display:flex;flex-direction:column;line-height:1.15}
+.bt b{font-size:15.5px;font-weight:700;letter-spacing:.1px}
+.bt small{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:1px;font-weight:600}
+.umenu{position:relative}
+.udrop{position:absolute;right:0;top:calc(100% + 6px);background:var(--panel);border:1px solid var(--line2);border-radius:8px;box-shadow:var(--shadow);min-width:190px;z-index:20;padding:4px}
+.udrop button{display:block;width:100%;text-align:left;background:none;border:0;padding:8px 12px;border-radius:6px;cursor:pointer;color:var(--text)}
+.udrop button:hover{background:var(--panel2)}
+/* SNMP + links */
+.ch-line2{fill:none;stroke:var(--plot2);stroke-width:1.6;stroke-linejoin:round}
+.legend{display:flex;gap:18px;color:var(--muted);font-size:12.5px;margin:6px 0 0;flex-wrap:wrap}
+.legend i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.bar{display:inline-block;width:90px;height:8px;border-radius:4px;background:var(--line);vertical-align:middle;margin-right:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--up)} .bar.warn i{background:var(--warn)} .bar.down i{background:var(--down)}
+.snmpbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin:0 0 14px}
+.snmpbar .hint{flex:1;min-width:200px}
+.row3{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}
+.snh{margin:20px 0 8px;font-size:14px}
+.sntab{margin-bottom:8px}
+.sntab td,.sntab th{padding:6px 10px}
+.snok{background:var(--up-bg);border:1px solid var(--up);border-radius:8px;padding:9px 12px;margin:14px 0 4px}
+.inl{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:13px;margin:6px 0}
+.inl input,.sntab input[type=text]{background:var(--ink);border:1px solid var(--line2);border-radius:6px;padding:5px 8px;color:var(--text);width:70px}
+.inl input[type=checkbox]{width:auto;padding:0}
+.exout{max-height:260px;overflow:auto;font:12px ui-monospace,Consolas,monospace;background:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px;white-space:pre-wrap;word-break:break-all}
+.linkrow{cursor:pointer}.linkrow:hover td{background:var(--panel2)}
+details.adv{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
+details.adv summary{cursor:pointer;color:var(--muted)}
+/* full screen / TV mode: only what a wall display needs, bigger */
+html.tv .toolbar,html.tv #arrhint,html.tv .umenu,html.tv #theme,html.tv a.tgl,html.tv #galarm{display:none}
+html.tv #clock,html.tv #upd{display:inline !important;font-size:15px;color:var(--text)}
+html.tv header{padding:12px 28px}
+html.tv main{max-width:none;padding:18px 28px}
+html.tv .tile .v{font-size:48px}
+html.tv .tile .l{font-size:15px}
+html.tv .site-h h2{font-size:18px}
+html.tv .dev{padding:13px 16px}
+html.tv .dn b{font-size:15.5px}
+html.tv .strip button{width:26px;height:32px}
+@media (max-width:1750px){#upd{display:none}}
+@media (max-width:1560px){#clock{display:none}}
+@media (max-width:1100px){.summary{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:700px){
+  #sites{grid-template-columns:1fr}
+  .dev{grid-template-columns:30px 1fr 60px 34px}
+  .dev .sp,.dev .chips{grid-column:2/5} .dev .chips{justify-content:flex-start}
+  header{padding:10px 14px} main{padding:14px}
+  .summary{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><img src="/logo.png" alt="Company logo"><span class="bt"><b id="company">NetMon</b><small id="title">Network Monitor</small></span></a>
+  <nav role="tablist">
+    <button role="tab" id="t-overview" aria-selected="true">Overview</button>
+    <button role="tab" id="t-links" aria-selected="false">Links &amp; SD-WAN</button>
+    <button role="tab" id="t-websites" aria-selected="false">Websites</button>
+    <button role="tab" id="t-alarms" aria-selected="false">Alarms</button>
+  </nav>
+  <div class="spacer"></div>
+  <div class="hdr-r">
+    <span id="upd" class="num"></span>
+    <button class="tgl" id="galarm" title="Master switch for all alert messages and sounds">Alerts ON</button>
+    <button class="tgl" id="snd" aria-pressed="false" title="Beep on this screen when something goes down">Sound off</button>
+    <button class="tgl" id="fs" title="Full screen for a TV or wall display (Esc to exit)">Full screen</button>
+    <button class="tgl" id="theme" title="Switch between light and dark mode">Theme: Auto</button>
+    <a class="tgl" href="/map">Map view</a>
+    <span id="clock" class="num"></span>
+    <div class="umenu"><button class="tgl" id="ubtn" aria-haspopup="true" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg><span id="uname">...</span></button>
+      <div class="udrop" id="udrop" hidden><button id="u-users" hidden>Users &amp; company</button><button id="u-pw">Change password</button><button id="u-out">Sign out</button></div></div>
+  </div>
+</header>
+<div id="conn" role="alert">Cannot reach the monitor service. Showing the last data received.</div>
+<div id="paused" role="status"><b>All alerts are switched OFF.</b> Devices are still monitored, but no messages or sounds will be sent. Click "Alerts OFF" at the top to turn them back on.</div>
+
+<main>
+  <section id="v-overview">
+    <div class="summary" id="summary"></div>
+    <div class="otiles" id="strip" aria-label="Office status tiles"></div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Filter">
+        <button id="f-all" aria-pressed="true">All</button><button id="f-prob" aria-pressed="false">Problems only</button>
+      </div>
+      <select class="fsel" id="f-type" aria-label="Filter by device type"></select>
+      <select class="fsel" id="f-office" aria-label="Order of offices">
+        <option value="az">Offices: A to Z</option><option value="mine">Offices: my order</option>
+      </select>
+      <select class="fsel" id="f-sort" aria-label="Sort devices inside each office">
+        <option value="mine">Devices: my order</option><option value="problems">Devices: problems first</option><option value="name">Devices: name A-Z</option>
+      </select>
+      <button class="btn ghost" id="shareall" title="Share the status of all offices">Share status</button>
+      <button class="btn ghost" id="arrange">Arrange</button>
+      <button class="btn" id="adddev" style="margin-left:auto">+ Add device</button>
+    </div>
+    <div id="arrhint">Arrange mode: drag a device (or use the little arrows) to put it where you want inside its office. Grab an office title or use its arrows to move whole offices. The first office is the hub on the map view. Click "Done" when finished.</div>
+    <div id="sites"></div>
+  </section>
+
+  <section id="v-links" hidden>
+    <div id="linksbox"></div>
+  </section>
+
+  <section id="v-websites" hidden>
+    <div class="toolbar">
+      <button class="btn" id="addweb">+ Add website</button>
+      <span class="hint">Add any website or web app. It is checked every cycle and you get an alarm if it goes down.</span>
+    </div>
+    <div class="tablewrap"><table class="webtable"><thead><tr><th>Status</th><th>Website</th><th>Hosted on (server)</th><th>IP</th><th>Response</th><th>HTTP</th><th>SSL expires</th><th>Notes</th><th>Alarm</th><th></th></tr></thead>
+    <tbody id="webs"></tbody></table></div>
+  </section>
+
+  <section id="v-alarms" hidden>
+    <div class="note" id="chinfo"></div>
+    <div class="note" id="mutedbox" style="display:none"></div>
+    <table><thead><tr><th>Time</th><th>Type</th><th>Site</th><th>Device</th><th>Message</th></tr></thead>
+    <tbody id="alarms"></tbody></table>
+  </section>
+</main>
+<footer class="credit"><span id="by" hidden>Developed by <b class="dev-by"></b> &middot; </span><span id="company2"></span></footer>
+
+<div id="modal" role="dialog" aria-modal="true" aria-labelledby="m-title"><div class="card" id="card"></div></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LABEL = {up:'Up', warn:'Warning', down:'Down', unknown:'Checking'};
+const RANK = {down:0, warn:1, unknown:2, up:3};
+
+/* ---- device types + icons (drawn inline, work offline) ---- */
+const KINDS = [['Firewall','Firewall'],['Router','Router'],['Switch','Switch'],['Server','Server'],['AD','AD server'],['PC','PC / laptop'],['Printer','Printer'],['AccessPoint','Access point'],['Camera','Camera / CCTV'],['NAS','NAS / storage'],['UPS','UPS'],['Phone','IP phone'],['Other','Other']];
+const KIND_LABEL = {}; KINDS.forEach(k => KIND_LABEL[k[0]] = k[1]);
+const HINT = {
+  PC:'Windows PCs often block ping. If it shows Down, untick ping and use port 445 or 3389.',
+  Printer:'Most network printers answer on ping and on port 9100.',
+  Switch:'Ping is usually enough for a switch.', Router:'Ping is usually enough for a router.',
+  AccessPoint:'Ping is usually enough for an access point.', Camera:'Ping works for most cameras. RTSP is often port 554.',
+  NAS:'Tick ping and add port 445 (file sharing) or 5000/5001 (web panel).', UPS:'Ping works if the UPS has a network card.',
+  Phone:'Ping works for most IP phones.', AD:'Leave ports empty to check LDAP 389, DNS 53 and Kerberos 88 automatically.',
+  Firewall:'If the firewall blocks ping, untick ping and add port 443.', Server:'Add the ports of the services you care about, e.g. 3389, 445, 1433.', Other:''
+};
+const ICONS = {
+  Firewall:'<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 10h6M9 13.5h6"/>',
+  Router:'<rect x="3" y="13" width="18" height="6" rx="1.5"/><path d="M7 16h.01M11 16h.01"/><path d="M8 9.5a5.5 5.5 0 018 0M10.3 11.7a2.3 2.3 0 013.4 0"/>',
+  Switch:'<rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6.5 12v-1.5M10.5 12v-1.5M14.5 12v-1.5M18.5 12v-1.5"/>',
+  Server:'<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01"/>',
+  AD:'<circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0111 0"/><path d="M16 5.5a3 3 0 010 5.5M18.5 20a5.5 5.5 0 00-3-4.9"/>',
+  PC:'<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/>',
+  Printer:'<path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="1.5"/><path d="M7 14h10v6H7z"/>',
+  AccessPoint:'<path d="M3 9a13 13 0 0118 0M6 12.5a8.5 8.5 0 0112 0M9 16a4 4 0 016 0"/><circle cx="12" cy="19" r="1"/>',
+  Camera:'<rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3"/>',
+  NAS:'<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>',
+  UPS:'<rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 10v4M10.5 9.5l-2 3.5h4l-2 3.5"/>',
+  Phone:'<path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/>',
+  Other:'<circle cx="12" cy="12" r="8"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/>',
+  Website:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/>'
+};
+const BELL = '<path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 004 0"/>';
+const BELL_OFF = BELL + '<path d="M4 4l16 16"/>';
+const icon = k => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[k] || ICONS.Other) + '</svg>';
+
+/* ---- state ---- */
+let data = null, tab = 'overview', filter = 'all', typeFilter = 'all', sortMode = 'mine';
+let arrange = false, drag = null, soundOn = false, audio = null, prevAlarm = null;
+let curSensor = null, curHours = 24, themeMode = 'auto', typeSig = '';
+try { soundOn = localStorage.getItem('netmon-sound') === '1'; sortMode = localStorage.getItem('netmon-sort') || 'mine'; } catch (e) {}
+let officeSort = 'az', curOffice = null;
+try { officeSort = localStorage.getItem('netmon-office-sort') || 'az'; } catch (e) {}
+const cmpName = (a, b) => String(a.name).localeCompare(String(b.name), undefined, {numeric: true, sensitivity: 'base'});
+function sitesView(){
+  if (!data) return [];
+  const list = data.sites.slice();
+  if (!arrange && officeSort === 'az') list.sort(cmpName);       // offices A to Z (Office 2 before Office 10)
+  return list;
+}
+
+/* ---- helpers ---- */
+const pad = n => String(n).padStart(2, '0');
+const fmtTime = t => { const d = new Date(t*1000); return pad(d.getDate())+'/'+pad(d.getMonth()+1)+' '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds()); };
+const hm = t => { const d = new Date(t*1000); return pad(d.getHours())+':'+pad(d.getMinutes()); };
+function dur(sec){ sec = Math.max(0, Math.floor(sec)); const d = Math.floor(sec/86400), h = Math.floor(sec%86400/3600), m = Math.floor(sec%3600/60);
+  return d ? d+'d '+h+'h' : h ? h+'h '+m+'m' : m ? m+'m' : sec+'s'; }
+const fmtSec = n => n < 60 ? n + ' s' : Math.round(n/60) + ' min';
+function goLogin(){ location.href = '/login?next=' + encodeURIComponent(location.pathname + location.hash); }
+async function jget(path){
+  const r = await fetch(path, {cache:'no-store'});
+  if (r.status === 401){ goLogin(); throw new Error('Signed out'); }
+  return r;
+}
+async function api(method, path, body){
+  const r = await fetch(path, {method, headers:{'Content-Type':'application/json','X-NetMon':'1'}, body: body ? JSON.stringify(body) : undefined});
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (r.status === 401 && path.indexOf('/api/logout') < 0){ goLogin(); throw new Error('Signed out'); }
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j;
+}
+const fmtBps = v => v == null ? '-' : v >= 1e9 ? (v/1e9).toFixed(1)+' Gbps' : v >= 1e6 ? (v/1e6).toFixed(1)+' Mbps' : v >= 1e3 ? (v/1e3).toFixed(0)+' kbps' : Math.round(v)+' bps';
+const fmtNum = v => { const a = Math.abs(v); return a >= 100 ? String(Math.round(v)) : String(Math.round(v*10)/10); };
+const alarmOn = v => v.alarm && data.global_alarm && !(v.muted_until > 0);
+function findItem(key){
+  if (key.indexOf('dev:') === 0){ for (const s of data.sites) for (const v of s.devices) if (v.id === key.slice(4)) return v; }
+  else if (key.indexOf('web:') === 0) return (data.websites || []).find(w => w.id === key.slice(4));
+  return null;
+}
+
+/* ---- theme (light / dark / auto per browser) ---- */
+function applyTheme(){
+  const light = themeMode === 'light' || (themeMode === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
+  document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+  $('#theme').textContent = 'Theme: ' + {auto:'Auto', light:'Light', dark:'Dark'}[themeMode];
+}
+try { themeMode = localStorage.getItem('netmon-theme') || 'auto'; } catch (e) {}
+$('#theme').onclick = () => { themeMode = {auto:'light', light:'dark', dark:'auto'}[themeMode]; try { localStorage.setItem('netmon-theme', themeMode); } catch (e) {} applyTheme(); };
+if (window.matchMedia) matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (themeMode === 'auto') applyTheme(); });
+applyTheme();
+
+/* ---- sound ---- */
+function beep(){
+  try{
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    for (let i = 0; i < 3; i++){
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = 'square'; o.frequency.value = 880; g.gain.value = 0.06;
+      o.connect(g); g.connect(audio.destination);
+      const t = audio.currentTime + i*0.35; o.start(t); o.stop(t+0.2);
+    }
+  }catch(e){}
+}
+function setSnd(){ const b = $('#snd'); b.textContent = soundOn ? 'Sound on' : 'Sound off'; b.setAttribute('aria-pressed', soundOn); }
+$('#snd').onclick = () => { soundOn = !soundOn; try { localStorage.setItem('netmon-sound', soundOn ? '1' : '0'); } catch (e) {} setSnd(); if (soundOn) beep(); };
+setSnd();
+
+/* ---- small graphics ---- */
+function spark(vals){
+  const W = 80, H = 22, n = vals.length;
+  if (n < 2) return '<svg class="spark" width="'+W+'" height="'+H+'"></svg>';
+  const nums = vals.filter(v => v != null);
+  const max = Math.max(5, ...nums) * 1.1;
+  const x = i => i/(n-1)*(W-2)+1, y = v => H-2-(v/max)*(H-4);
+  let d = '', pen = false, ticks = '';
+  vals.forEach((v, i) => {
+    if (v == null){ pen = false; ticks += '<rect class="sp-fail" x="'+(x(i)-1)+'" y="1" width="2" height="'+(H-2)+'"/>'; return; }
+    d += (pen ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1) + ' '; pen = true;
+  });
+  return '<svg class="spark" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">'+ticks+'<path class="sp-line" d="'+d+'"/></svg>';
+}
+function chart(points, hours){
+  if (!points.length) return '<div class="empty">No data for this period yet.</div>';
+  const W = 840, H = 250, L = 46, R = 10, T = 10, B = 26;
+  const xmax = Date.now()/1000, xmin = xmax - hours*3600;
+  const bucket = Math.max(30, hours*3600/240);
+  const vals = points.map(p => p[1]).filter(v => v != null);
+  const ymax = Math.max(10, ...vals) * 1.15;
+  const x = t => L + (t-xmin)/(xmax-xmin)*(W-L-R), y = v => T + (1 - v/ymax)*(H-T-B);
+  let g = '';
+  for (let i = 0; i <= 4; i++){
+    const v = ymax*i/4, yy = y(v);
+    g += '<line class="ch-grid" x1="'+L+'" x2="'+(W-R)+'" y1="'+yy+'" y2="'+yy+'"/><text x="'+(L-6)+'" y="'+(yy+4)+'" text-anchor="end">'+Math.round(v)+'</text>';
+  }
+  for (let i = 0; i <= 5; i++){
+    const t = xmin + (xmax-xmin)*i/5, dt = new Date(t*1000);
+    const lab = hours > 24 ? (pad(dt.getDate())+'/'+pad(dt.getMonth()+1)) : hm(t);
+    g += '<text x="'+x(t)+'" y="'+(H-8)+'" text-anchor="'+(i===0?'start':i===5?'end':'middle')+'">'+lab+'</text>';
+  }
+  let bands = '', d = '', pen = false, dots = '';
+  points.forEach(p => {
+    if (p[1] != null && points.length <= 80) dots += '<circle class="ch-dot" cx="'+x(p[0]).toFixed(1)+'" cy="'+y(p[1]).toFixed(1)+'" r="2.2"/>';
+    if (p[2] === 0) bands += '<rect class="ch-band" x="'+x(p[0])+'" y="'+T+'" width="'+Math.max(3, x(p[0]+bucket)-x(p[0]))+'" height="'+(H-T-B)+'"/>';
+    if (p[1] == null){ pen = false; return; }
+    d += (pen ? 'L' : 'M') + x(p[0]).toFixed(1) + ' ' + y(p[1]).toFixed(1) + ' '; pen = true;
+  });
+  return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Response time history">'+g+bands+'<path class="ch-line" d="'+d+'"/>'+dots+'<text x="'+L+'" y="'+(T+2)+'">ms</text></svg>';
+}
+
+/* ---- overview ---- */
+function websiteTile(d){
+  const wc = d.website_counts || {up:0,warn:0,down:0,unknown:0}, tot = wc.up+wc.warn+wc.down+wc.unknown;
+  const cls = !tot ? '' : wc.down ? 's-down' : wc.warn ? 's-warn' : 's-up';
+  return '<div class="tile '+cls+'"><div class="v num">'+(tot ? wc.up+'<small>/'+tot+'</small>' : '-')+'</div><div class="l">'+(tot ? 'Websites up' + (wc.down ? ' ('+wc.down+' down)' : '') : 'No websites added')+'</div></div>';
+}
+function renderSummary(d){
+  const t = (cls, v, l, zeroAware) => '<div class="tile '+cls+((zeroAware && v===0)?' zero':'')+'"><div class="v num">'+v+'</div><div class="l">'+l+'</div></div>';
+  const dc = d.devices;
+  $('#summary').innerHTML =
+    t('s-down', dc.down, 'Devices down', true) + t('s-warn', dc.warn, 'Devices with warnings', true) + t('s-up', dc.up, 'Devices up') +
+    '<div class="tile"><div class="v num">'+(d.uptime24==null?'-':d.uptime24.toFixed(2)+'<small>%</small>')+'</div><div class="l">Check success, last 24 h</div></div>' +
+    '<div class="tile"><div class="v num">'+(d.avg_ms==null?'-':Math.round(d.avg_ms)+'<small>ms</small>')+'</div><div class="l">Average ping now</div></div>' +
+    websiteTile(d);
+}
+function ringSvg(ok, total){
+  const C = 2 * Math.PI * 38, frac = total ? ok / total : 0;
+  return '<svg class="ring" width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle class="rbg" cx="48" cy="48" r="38"/><circle class="rfg" cx="48" cy="48" r="38" stroke-dasharray="'+(C * frac).toFixed(1)+' '+C.toFixed(1)+'" transform="rotate(-90 48 48)"/><text x="48" y="55" text-anchor="middle">'+(total ? ok+'/'+total : '-')+'</text></svg>';
+}
+function tileModel(site){
+  const st = site.devices.map(v => v.status);
+  (data.websites || []).forEach(w => { if (w.server_site === site.name) st.push(w.status); });
+  const total = st.length, cnt = k => st.filter(x => x === k).length;
+  const ok = cnt('up'), down = cnt('down'), warn = cnt('warn'), unk = cnt('unknown'), need = down + warn;
+  const nWeb = (data.websites || []).filter(w => w.server_site === site.name).length, incl = nWeb ? ' (incl. ' + nWeb + (nWeb === 1 ? ' website)' : ' websites)') : '';
+  const state = down ? 'down' : warn ? 'warn' : unk ? 'unknown' : 'up';
+  let status, sub;
+  if (need){
+    status = need === 1 ? '1 needs attention' : need + ' need attention';
+    const probs = officeProblems(site).sort((a, b) => (a.sev === 'down' ? 0 : 1) - (b.sev === 'down' ? 0 : 1));
+    sub = probs.length ? probs[0].name + ': ' + probs[0].what + (probs.length > 1 ? '  (+' + (probs.length - 1) + ' more)' : '') : '';
+  } else if (unk){ status = 'Checking...'; sub = ok + ' of ' + total + ' checked so far' + incl; }
+  else { status = 'All good'; sub = ok + ' of ' + total + ' running' + incl; }
+  return {state, ok, total, status, sub};
+}
+function renderStrip(d){
+  let html = sitesView().map(site => {
+    const m = tileModel(site);
+    return '<button class="otile s-'+m.state+'" data-office="'+esc(site.name)+'" aria-label="'+esc(site.name+': '+m.ok+' of '+m.total+' running. '+m.status+'. Click for details')+'">' + ringSvg(m.ok, m.total) +
+      '<span class="ot"><b title="'+esc(site.name)+'">'+esc(site.name)+'</b><span class="st">'+esc(m.status)+'</span><span class="sb">'+esc(m.sub)+'</span></span></button>';
+  }).join('');
+  const ws = d.websites || [];
+  if (ws.length){
+    const ok = ws.filter(w => w.status === 'up').length, down = ws.filter(w => w.status === 'down').length, warn = ws.filter(w => w.status === 'warn').length;
+    const state = down ? 'down' : warn ? 'warn' : ok === ws.length ? 'up' : 'unknown', need = down + warn;
+    html += '<button class="otile s-'+state+'" data-tab="websites" aria-label="Websites: '+ok+' of '+ws.length+' working. Click to open the Websites tab">' + ringSvg(ok, ws.length) +
+      '<span class="ot"><b>Websites</b><span class="st">'+(need ? (need === 1 ? '1 needs attention' : need + ' need attention') : state === 'up' ? 'All good' : 'Checking...')+'</span><span class="sb">'+ok+' of '+ws.length+' working</span></span></button>';
+  }
+  $('#strip').innerHTML = html || '';
+}
+function bellBtn(key, v){
+  const snz = v.muted_until > 0, off = !v.alarm;
+  const title = off ? 'Alarm is OFF - click to turn ON' : snz ? 'Alerts paused until '+hm(v.muted_until)+' - click to turn the alarm OFF' : 'Alarm is ON - click to turn OFF';
+  return '<button class="bell'+(off ? ' off' : '')+(snz && !off ? ' snz' : '')+'" data-bell="'+esc(key)+'" title="'+esc(title)+'" aria-label="'+esc(title)+'"><svg class="ico" viewBox="0 0 24 24">'+(off ? BELL_OFF : BELL)+'</svg></button>';
+}
+function sensorText(s){
+  const x = s.extra; if (!x || !x.v) return '';
+  if (s.type === 'snmp_if') return x.v[0] == null ? '' : ' &darr;'+fmtBps(x.v[0])+' &uarr;'+fmtBps(x.v[1]);
+  if (s.type === 'snmp_gauge') return x.v[0] == null ? '' : ' '+fmtNum(x.v[0])+esc(x.unit || '');
+  if (s.type === 'snmp_sdwan') return x.v[0] == null ? '' : ' '+Math.round(x.v[0])+' ms';
+  return '';
+}
+function chip(s){
+  const extra = (s.name === 'Ping' && s.ms != null) ? ' '+Math.round(s.ms)+' ms' : sensorText(s);
+  return '<span class="chip s-'+s.status+'" title="'+esc(s.name+': '+LABEL[s.status]+(s.detail?' - '+s.detail:''))+'"><i></i>'+esc(s.name)+extra+'</span>';
+}
+function devRow(site, v){
+  const since = (v.status === 'down' || v.status === 'warn') ? '<span class="since">'+(v.status==='down'?'down ':'issue ')+dur(data.now - v.since)+'</span>' : '';
+  const lead = arrange
+    ? '<span class="mv"><button class="mvb" data-mv="-1" aria-label="Move up">&#9650;</button><button class="mvb" data-mv="1" aria-label="Move down">&#9660;</button></span>'
+    : '<span class="dot"></span>';
+  return '<div class="dev s-'+v.status+(arrange?' arr':'')+'" data-id="'+esc(v.id)+'" data-site="'+esc(site.name)+'" tabindex="0" role="button"'+(arrange?' draggable="true"':'')+'>' +
+    '<span class="lead">'+lead+'</span>' +
+    '<span class="dn">'+icon(v.kind)+'<span style="min-width:0"><b>'+esc(v.name)+since+'</b><small>'+esc(KIND_LABEL[v.kind]||v.kind)+' &middot; '+esc(v.host)+'</small></span></span>' +
+    '<span class="sp">'+spark(v.spark)+'</span>' +
+    '<span class="ms num">'+(v.ms==null?'-':Math.round(v.ms)+' ms')+'</span>' +
+    '<span class="chips">'+v.sensors.map(chip).join('')+'</span>' +
+    bellBtn('dev:'+v.id, v) + '</div>';
+}
+function renderTypeFilter(){
+  const kinds = []; data.sites.forEach(s => s.devices.forEach(v => { if (kinds.indexOf(v.kind) < 0) kinds.push(v.kind); }));
+  const sig = kinds.join(',');
+  if (sig !== typeSig){
+    typeSig = sig;
+    if (typeFilter !== 'all' && kinds.indexOf(typeFilter) < 0) typeFilter = 'all';
+    $('#f-type').innerHTML = '<option value="all">All types</option>' + KINDS.filter(k => kinds.indexOf(k[0]) >= 0).map(k => '<option value="'+k[0]+'">'+esc(k[1])+'</option>').join('');
+    $('#f-type').value = typeFilter;
+  }
+}
+function renderSites(d){
+  const html = sitesView().map(site => {
+    let devs = site.devices.slice();
+    if (!arrange){
+      if (filter === 'prob') devs = devs.filter(v => v.status === 'down' || v.status === 'warn');
+      if (typeFilter !== 'all') devs = devs.filter(v => v.kind === typeFilter);
+      if (sortMode === 'name') devs.sort((a, b) => a.name.localeCompare(b.name));
+      else if (sortMode === 'problems') devs.sort((a, b) => RANK[a.status] - RANK[b.status]);
+    }
+    if (!devs.length) return '';
+    const bad = site.devices.filter(v => v.status === 'down' || v.status === 'warn').length;
+    const smv = arrange ? '<span class="smv"><button class="mvb" data-msite="'+esc(site.name)+'" data-d="-1" aria-label="Move office up">&#9650;</button><button class="mvb" data-msite="'+esc(site.name)+'" data-d="1" aria-label="Move office down">&#9660;</button></span>' : '';
+    return '<article class="site s-'+site.status+'" data-site="'+esc(site.name)+'"><div class="site-h'+(arrange ? '' : ' clickable')+'"'+(arrange ? ' draggable="true" data-site="'+esc(site.name)+'"' : ' data-office="'+esc(site.name)+'" role="button" tabindex="0" title="Click to see which area has a problem"')+'>'+smv+
+      '<h2>'+esc(site.name)+'</h2><span class="sub">'+site.devices.length+(site.devices.length === 1 ? ' device' : ' devices')+(bad?', '+bad+' with problems':'')+'</span><span class="pill">'+LABEL[site.status]+'</span>'+(arrange ? '' : '<button class="btn ghost sm shbtn" data-share="'+esc(site.name)+'" title="Share this office status">Share</button>')+'</div>' +
+      devs.map(v => devRow(site, v)).join('') + '</article>';
+  }).join('');
+  $('#sites').innerHTML = html || '<div class="empty" style="grid-column:1/-1">Nothing to show. '+(data.sites.length ? 'Try "All" and "All types", or click + Add device.' : 'Click + Add device to start.')+'</div>';
+}
+
+/* ---- websites tab ---- */
+function sslCell(w){
+  if (w.ssl_days != null) return '<span style="color:'+(w.ssl_days < 14 ? 'var(--warn)' : 'var(--muted)')+'">'+(w.ssl_days < 0 ? 'expired' : w.ssl_days+' days')+'</span>';
+  if (w.ssl_note) return '<span style="color:var(--warn)" title="'+esc(w.ssl_note)+'">not trusted</span>';
+  return '<span style="color:var(--muted)">-</span>';
+}
+function serverCell(w){
+  if (!w.server_name) return '<span style="color:var(--muted)">Not linked</span>';
+  return '<span class="srv s-'+w.server_status+'"><i></i>'+esc(w.server_site)+' / '+esc(w.server_name)+'</span>' +
+         (w.server_status === 'down' && w.status === 'down' ? '<span class="tag">server is down</span>' : '');
+}
+function renderWebsites(d){
+  const ws = (d.websites || []).slice().sort((a, b) => (a.server_site || '\uffff').localeCompare(b.server_site || '\uffff', undefined, {numeric: true, sensitivity: 'base'}) || cmpName(a, b));
+  $('#webs').innerHTML = ws.length ? ws.map(w => {
+    const note = w.status === 'down' ? '<span style="color:var(--down)">down '+dur(d.now - w.since)+'</span>' : w.note ? '<span style="color:var(--warn)">'+esc(w.note)+'</span>' : '';
+    return '<tr data-web="'+esc(w.id)+'"><td><span class="chip s-'+w.status+'"><i></i>'+LABEL[w.status]+'</span></td>' +
+      '<td><b>'+esc(w.name)+'</b><br><small class="url">'+esc(w.url)+'</small></td>' +
+      '<td>'+serverCell(w)+'</td><td class="num">'+esc(w.ip || '-')+'</td>' +
+      '<td class="num">'+(w.ms == null ? '-' : Math.round(w.ms)+' ms')+' '+spark(w.spark)+'</td>' +
+      '<td class="num">'+(w.code == null ? esc(w.detail || '-') : w.code)+'</td><td class="num">'+sslCell(w)+'</td><td>'+note+'</td>' +
+      '<td>'+bellBtn('web:'+w.id, w)+'</td>' +
+      '<td>'+(w.builtin ? '' : '<button class="btn danger" data-del="'+esc(w.id)+'" data-name="'+esc(w.name)+'">Remove</button>')+'</td></tr>';
+  }).join('') : '<tr><td colspan="10" class="empty">No websites yet. Click "+ Add website" to start.</td></tr>';
+}
+
+/* ---- header state + render ---- */
+function renderHeader(){
+  const g = $('#galarm');
+  g.textContent = data.global_alarm ? 'Alerts ON' : 'Alerts OFF';
+  g.classList.toggle('alerts-off', !data.global_alarm);
+  $('#paused').style.display = data.global_alarm ? 'none' : 'block';
+}
+function render(){
+  if (!data) return;
+  $('#title').textContent = data.title;
+  if (data.company) $('#company').textContent = data.company;
+  if (data.developer){ $$('.dev-by').forEach(e => { e.textContent = data.developer; }); $('#by').hidden = false; }
+  $('#company2').textContent = data.company || '';
+  const alarmDown = countAlarmDown();
+  document.title = (alarmDown ? '('+alarmDown+' down) ' : '') + data.title + (data.company ? ' | ' + data.company : '');
+  renderHeader(); renderSummary(data); renderStrip(data); renderTypeFilter(); renderSites(data); renderWebsites(data);
+  if (tab === 'links') renderLinks();
+  if (curOffice && $('#office-root')) renderOfficeModal();
+  if (tab === 'alarms') renderAlarmInfo();
+  $('#upd').textContent = 'Updated ' + fmtTime(data.now).slice(6);
+}
+function countAlarmDown(){
+  let n = 0;
+  data.sites.forEach(s => s.devices.forEach(v => { if (v.status === 'down' && alarmOn(v)) n++; }));
+  (data.websites || []).forEach(w => { if (w.status === 'down' && alarmOn(w)) n++; });
+  return n;
+}
+
+/* ---- polling ---- */
+async function poll(){
+  try{
+    const r = await fetch('/api/status', {cache:'no-store'});
+    if (r.status === 401){ goLogin(); return; }
+    if (!r.ok) throw new Error(r.status);
+    data = await r.json();
+    $('#conn').style.display = 'none';
+    const n = countAlarmDown();
+    if (prevAlarm !== null && n > prevAlarm && soundOn) beep();
+    prevAlarm = n;
+    if (!drag) render();
+  }catch(e){ $('#conn').style.display = 'block'; }
+}
+
+/* ---- alarms tab ---- */
+function renderAlarmInfo(){
+  const ch = data.channels || [];
+  $('#chinfo').innerHTML = ch.length
+    ? '<b>Alerts are sent to:</b> '+esc(ch.join(', '))+'. The beep on this screen works only while this page is open and Sound is on.'
+    : '<b>No message channel is set up yet.</b> Alarms only show and beep on this dashboard. To get messages, enable Telegram, email or ntfy in <code>config.json</code> under "alerts".';
+  const off = [];
+  data.sites.forEach(s => s.devices.forEach(v => { if (!v.alarm) off.push({key:'dev:'+v.id, name: s.name+' / '+v.name}); }));
+  (data.websites || []).forEach(w => { if (!w.alarm) off.push({key:'web:'+w.id, name:'Website: '+w.name}); });
+  const box = $('#mutedbox');
+  box.style.display = off.length ? 'block' : 'none';
+  box.innerHTML = off.length ? '<b>Alarm is OFF for '+off.length+(off.length===1?' item':' items')+':</b><div class="mutedlist">'+off.map(o => '<button class="btn ghost sm" data-bell="'+esc(o.key)+'" title="Turn the alarm back on">'+esc(o.name)+' &middot; turn ON</button>').join('')+'</div>' : '';
+}
+async function loadAlarms(){
+  if (data) renderAlarmInfo();
+  try{
+    const ev = await (await jget('/api/events?limit=200')).json();
+    $('#alarms').innerHTML = ev.length ? ev.map(e => '<tr><td class="num">'+fmtTime(e.ts)+'</td><td class="lv '+e.level+'">'+({DOWN:'Down',WARN:'Service',UP:'Recovered'}[e.level]||e.level)+'</td><td>'+esc(e.site)+'</td><td>'+esc(e.device)+'</td><td>'+esc(e.msg)+'</td></tr>').join('')
+      : '<tr><td colspan="5" class="empty">No alarms recorded yet.</td></tr>';
+  }catch(e){}
+}
+function setTab(t){
+  tab = t;
+  ['overview','links','websites','alarms'].forEach(n => { $('#v-'+n).hidden = t !== n; $('#t-'+n).setAttribute('aria-selected', t === n); });
+  if (t === 'alarms') loadAlarms();
+  if (t === 'links') renderLinks();
+}
+$('#t-overview').onclick = () => setTab('overview'); $('#t-links').onclick = () => setTab('links'); $('#t-websites').onclick = () => setTab('websites'); $('#t-alarms').onclick = () => setTab('alarms');
+
+/* ---- toolbar ---- */
+$('#f-all').onclick = () => { filter = 'all'; $('#f-all').setAttribute('aria-pressed', true); $('#f-prob').setAttribute('aria-pressed', false); render(); };
+$('#f-prob').onclick = () => { filter = 'prob'; $('#f-prob').setAttribute('aria-pressed', true); $('#f-all').setAttribute('aria-pressed', false); render(); };
+$('#f-type').onchange = e => { typeFilter = e.target.value; render(); };
+$('#f-office').value = officeSort;
+$('#f-office').onchange = e => { officeSort = e.target.value; try { localStorage.setItem('netmon-office-sort', officeSort); } catch (x) {} render(); };
+$('#f-sort').value = sortMode;
+$('#f-sort').onchange = e => { sortMode = e.target.value; try { localStorage.setItem('netmon-sort', sortMode); } catch (x) {} render(); };
+$('#arrange').onclick = () => {
+  arrange = !arrange;
+  $('#arrange').textContent = arrange ? 'Done' : 'Arrange';
+  $('#arrange').classList.toggle('on', arrange); $('#arrange').classList.toggle('ghost', !arrange);
+  $('#arrhint').style.display = arrange ? 'block' : 'none';
+  render();
+};
+$('#galarm').onclick = async () => {
+  if (!data) return;
+  try { await api('POST', '/api/settings', {global_alarm: !data.global_alarm}); data.global_alarm = !data.global_alarm; render(); poll(); }
+  catch (e) { alert(e.message); }
+};
+
+/* ---- alarm on/off (bell) ---- */
+async function toggleBell(key){
+  const it = findItem(key); if (!it) return;
+  const next = !it.alarm;
+  try { await api('POST', '/api/settings', {key, alarm: next}); it.alarm = next; render(); if (tab === 'alarms') renderAlarmInfo(); poll(); }
+  catch (e) { alert(e.message); }
+}
+
+/* ---- arrange: save my order ---- */
+async function saveLayout(){
+  const body = {sites: data.sites.map(s => s.name), devices: {}};
+  data.sites.forEach(s => { body.devices[s.name] = s.devices.map(v => v.id); });
+  try { await api('POST', '/api/layout', body); } catch (e) { alert(e.message); poll(); }
+}
+function siteOf(name){ return data.sites.find(s => s.name === name); }
+function moveDeviceNear(siteName, id, targetId, after){
+  const site = siteOf(siteName); if (!site) return;
+  const ids = site.devices.map(v => v.id).filter(x => x !== id);
+  let at = ids.indexOf(targetId); if (at < 0) at = ids.length; if (after) at++;
+  ids.splice(at, 0, id);
+  site.devices.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+  saveLayout(); render();
+}
+function moveDeviceStep(siteName, id, delta){
+  const site = siteOf(siteName); if (!site) return;
+  const ids = site.devices.map(v => v.id), i = ids.indexOf(id), j = i + delta;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  ids.splice(j, 0, ids.splice(i, 1)[0]);
+  site.devices.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+  saveLayout(); render();
+}
+function moveSiteTo(name, target){
+  const names = data.sites.map(s => s.name), from = names.indexOf(name), to = names.indexOf(target);
+  if (from < 0 || to < 0) return;
+  names.splice(to, 0, names.splice(from, 1)[0]);
+  data.sites.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
+  saveLayout(); render();
+}
+function moveSiteStep(name, delta){
+  const names = data.sites.map(s => s.name), i = names.indexOf(name), j = i + delta;
+  if (i < 0 || j < 0 || j >= names.length) return;
+  moveSiteTo(name, names[j]);
+}
+function endDrag(){ drag = null; $$('.dragging,.dropbefore,.dropafter,.dropsite').forEach(x => x.classList.remove('dragging', 'dropbefore', 'dropafter', 'dropsite')); }
+document.addEventListener('dragstart', e => {
+  if (!arrange || !e.target.closest) return;
+  const dev = e.target.closest('.dev[draggable="true"]'), sh = e.target.closest('.site-h[draggable="true"]');
+  if (dev) drag = {type:'dev', id: dev.dataset.id, site: dev.dataset.site};
+  else if (sh) drag = {type:'site', site: sh.dataset.site};
+  else return;
+  e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', 'netmon'); } catch (x) {}
+  (dev || sh.closest('.site')).classList.add('dragging');
+});
+document.addEventListener('dragover', e => {
+  if (!drag) return;
+  $$('.dropbefore,.dropafter,.dropsite').forEach(x => x.classList.remove('dropbefore', 'dropafter', 'dropsite'));
+  if (drag.type === 'dev'){
+    const over = e.target.closest('.dev');
+    if (over && over.dataset.site === drag.site && over.dataset.id !== drag.id){
+      e.preventDefault();
+      const r = over.getBoundingClientRect();
+      over.classList.add(e.clientY > r.top + r.height/2 ? 'dropafter' : 'dropbefore');
+    }
+  } else {
+    const st = e.target.closest('.site');
+    if (st && st.dataset.site !== drag.site){ e.preventDefault(); st.classList.add('dropsite'); }
+  }
+});
+document.addEventListener('drop', e => {
+  if (!drag) return;
+  e.preventDefault();
+  if (drag.type === 'dev'){
+    const over = e.target.closest('.dev');
+    if (over && over.dataset.site === drag.site && over.dataset.id !== drag.id){
+      const r = over.getBoundingClientRect();
+      moveDeviceNear(drag.site, drag.id, over.dataset.id, e.clientY > r.top + r.height/2);
+    }
+  } else {
+    const st = e.target.closest('.site');
+    if (st && st.dataset.site !== drag.site) moveSiteTo(drag.site, st.dataset.site);
+  }
+  endDrag();
+});
+document.addEventListener('dragend', endDrag);
+
+/* ---- alarm settings (used in add forms and in the detail windows) ---- */
+const INTERVALS = [['', null], ['5','Every 5 seconds (very fast)'], ['10','Every 10 seconds'], ['30','Every 30 seconds'], ['60','Every 1 minute'], ['300','Every 5 minutes'], ['900','Every 15 minutes'], ['1800','Every 30 minutes'], ['3600','Every hour']];
+function alarmFields(p, o, showService){
+  const gi = data ? data.interval : 30, def = data ? data.fail_threshold : 3;
+  const ivs = INTERVALS.map(x => x[0] === '' ? ['', 'Default (every '+fmtSec(gi)+')'] : x);
+  const after = [['', 'Default ('+def+' checks)']].concat([1, 2, 3, 5, 10].map(n => [String(n), n+(n === 1 ? ' check' : ' checks')]));
+  const rem = [['0','Never'], ['5','5 minutes'], ['15','15 minutes'], ['30','30 minutes'], ['60','1 hour'], ['360','6 hours'], ['1440','24 hours']];
+  const sel = (id, list, cur) => '<select id="'+p+'-'+id+'">' + list.map(x => '<option value="'+x[0]+'"'+(String(cur) === x[0] ? ' selected' : '')+'>'+x[1]+'</option>').join('') + '</select>';
+  return '<div class="alarmbox'+(o.alarm ? '' : ' off')+'" id="'+p+'-box"><h4>Checking &amp; alarm</h4>' +
+    '<label>Check this every'+sel('interval', ivs, o.interval == null ? '' : o.interval)+'<small>How often NetMon tests it. Faster = quicker alert, a little more network traffic.</small></label>' +
+    '<label class="chk"><input type="checkbox" id="'+p+'-alarm"'+(o.alarm ? ' checked' : '')+'> <b>Alarm ON</b> <span style="color:var(--muted)">(send a message and beep on this dashboard)</span></label>' +
+    '<div class="alarmopts">' +
+      '<label>Raise the alarm after'+sel('after', after, o.after == null ? '' : o.after)+'<small id="'+p+'-est"></small></label>' +
+      (showService ? '<label class="chk"><input type="checkbox" id="'+p+'-service"'+(o.service ? ' checked' : '')+'> Also alarm when only one service is down (device still answers ping)</label>' : '') +
+      '<label>Remind me again every'+sel('remind', rem, o.remind || 0)+'<small>Repeats the message while it is still down.</small></label>' +
+    '</div></div>';
+}
+function bindAlarmBox(p){
+  const c = $('#'+p+'-alarm'); if (c) c.onchange = () => $('#'+p+'-box').classList.toggle('off', !c.checked);
+  const est = () => {
+    const gi = data ? data.interval : 30, def = data ? data.fail_threshold : 3;
+    const iv = $('#'+p+'-interval').value === '' ? gi : Number($('#'+p+'-interval').value);
+    const n = $('#'+p+'-after').value === '' ? def : Number($('#'+p+'-after').value);
+    $('#'+p+'-est').textContent = 'Fails '+n+(n === 1 ? ' check' : ' checks')+' in a row = alarm about '+fmtSec(n*iv)+' after it stops answering.';
+  };
+  ['interval','after'].forEach(k => { const e = $('#'+p+'-'+k); if (e) e.onchange = est; });
+  if ($('#'+p+'-est')) est();
+}
+function readAlarm(p){
+  const g = id => $('#'+p+'-'+id);
+  return {alarm: g('alarm').checked, after: g('after').value === '' ? null : Number(g('after').value), service: g('service') ? g('service').checked : true,
+          remind: Number(g('remind').value), interval: g('interval').value === '' ? null : Number(g('interval').value)};
+}
+
+/* ---- add / edit device ---- */
+const KIND_OPTS = () => KINDS.map(k => '<option value="'+k[0]+'">'+esc(k[1])+'</option>').join('');
+function openDeviceForm(edit){
+  const sites = data ? data.sites.map(s => s.name) : [];
+  const siteOpts = sites.map(n => '<option value="'+esc(n)+'">'+esc(n)+'</option>').join('') + '<option value="__new__">+ New site / office...</option>';
+  const e = edit || {name:'', host:'', kind:'Server', ping:true, ports:[], site:''};
+  $('#card').innerHTML = '<div class="card-h"><h3 id="m-title">'+(edit ? 'Edit device' : 'Add device')+'</h3><button class="x" id="mx">Close</button></div><div class="form">' +
+    (edit ? '<div class="hint">'+esc(e.site)+' / <b>'+esc(e.name)+'</b> (name and office cannot be changed)</div>'
+          : '<label>Name<input type="text" id="d-name" placeholder="e.g. Reception Printer" maxlength="60"></label>') +
+    '<label>IP address or hostname<input type="text" id="d-host" placeholder="e.g. 10.1.0.25" value="'+esc(e.host)+'"></label>' +
+    '<label>Type<select id="d-kind">'+KIND_OPTS()+'</select><small id="d-hint"></small></label>' +
+    (edit ? '' : '<label>Site / office<select id="d-site">'+siteOpts+'</select></label><label id="d-newwrap" style="display:none">New site name<input type="text" id="d-newsite" maxlength="60" placeholder="e.g. Office-5"></label>') +
+    '<label class="chk"><input type="checkbox" id="d-ping"'+(e.ping ? ' checked' : '')+'> Check with ping</label>' +
+    '<label>Ports to check (optional)<input type="text" id="d-ports" placeholder="e.g. 3389, 445" value="'+esc((e.ports || []).join(', '))+'"><small>Common: RDP 3389, SMB 445, HTTP 80, HTTPS 443, SQL 1433, LDAP 389, DNS 53, printer 9100</small></label>' +
+    (edit ? '' : alarmFields('da', {alarm:true, after:null, service:true, remind:0}, true)) +
+    '<div class="err" id="d-err" role="alert"></div>' +
+    '<div class="btns"><button class="btn" id="d-save">'+(edit ? 'Save changes' : 'Add device')+'</button><button class="btn ghost" id="d-cancel">Cancel</button></div></div>';
+  $('#modal').classList.add('open');
+  $('#d-kind').value = e.kind;
+  const hint = () => { $('#d-hint').textContent = HINT[$('#d-kind').value] || ''; };
+  $('#d-kind').onchange = hint; hint();
+  if (!edit){
+    const toggle = () => { $('#d-newwrap').style.display = $('#d-site').value === '__new__' ? 'grid' : 'none'; };
+    $('#d-site').onchange = toggle; toggle(); bindAlarmBox('da'); $('#d-name').focus();
+  } else $('#d-host').focus();
+  $('#mx').onclick = closeModal; $('#d-cancel').onclick = closeModal;
+  $('#d-save').onclick = () => saveDevice(edit);
+}
+async function saveDevice(edit){
+  const body = {host: $('#d-host').value.trim(), kind: $('#d-kind').value, ping: $('#d-ping').checked, ports: $('#d-ports').value};
+  try{
+    if (edit){ await api('PUT', '/api/devices?id='+encodeURIComponent(edit.id), body); }
+    else {
+      const siteSel = $('#d-site').value;
+      Object.assign(body, {name: $('#d-name').value, site: siteSel === '__new__' ? $('#d-newsite').value : siteSel}, readAlarm('da'));
+      await api('POST', '/api/devices', body);
+    }
+    closeModal(); setTab('overview'); await poll(); setTimeout(poll, 3000);
+  }catch(e){ $('#d-err').textContent = e.message; }
+}
+async function deleteDevice(id, name){
+  if (!confirm('Stop monitoring "'+name+'"?')) return;
+  try { await api('DELETE', '/api/devices?id='+encodeURIComponent(id)); } catch (e) { alert(e.message); return; }
+  closeModal(); poll();
+}
+
+/* ---- add website ---- */
+function openAddWebsite(){
+  const opts = '<option value="">Not linked to a server</option>' + data.sites.map(s => '<optgroup label="'+esc(s.name)+'">' + s.devices.map(v => '<option value="'+esc(v.id)+'">'+esc(s.name+' / '+v.name+' ('+v.host+')')+'</option>').join('') + '</optgroup>').join('');
+  $('#card').innerHTML = '<div class="card-h"><h3 id="m-title">Add website</h3><button class="x" id="mx">Close</button></div><div class="form">' +
+    '<label>Name<input type="text" id="f-name" placeholder="e.g. Company Website" maxlength="60"></label>' +
+    '<label>Website address (URL)<input type="text" id="f-url" placeholder="https://www.example.com or http://10.1.0.21/"></label>' +
+    '<label>Which server is it hosted on? (optional)<select id="f-server">'+opts+'</select></label>' +
+    '<label>Page must contain this text (optional)<input type="text" id="f-expect" placeholder="e.g. Login" maxlength="100"></label>' +
+    '<label class="chk"><input type="checkbox" id="f-ssl" checked> Check SSL certificate expiry (https sites)</label>' +
+    alarmFields('wa', {alarm:true, after:null, service:true, remind:0}, false) +
+    '<div class="err" id="f-err" role="alert"></div>' +
+    '<div class="btns"><button class="btn" id="f-save">Add website</button><button class="btn ghost" id="f-cancel">Cancel</button></div></div>';
+  $('#modal').classList.add('open');
+  bindAlarmBox('wa'); $('#f-name').focus();
+  $('#mx').onclick = closeModal; $('#f-cancel').onclick = closeModal; $('#f-save').onclick = saveWebsite;
+}
+async function saveWebsite(){
+  let url = $('#f-url').value.trim();
+  if (url && !/^https?:\/\//i.test(url)) url = (/^\d/.test(url) ? 'http://' : 'https://') + url;
+  const body = Object.assign({name: $('#f-name').value, url, server: $('#f-server').value, expect: $('#f-expect').value, ssl_check: $('#f-ssl').checked}, readAlarm('wa'));
+  try { await api('POST', '/api/websites', body); closeModal(); setTab('websites'); await poll(); setTimeout(poll, 2500); }
+  catch (e) { $('#f-err').textContent = e.message; }
+}
+async function deleteWebsite(id, name){
+  if (!confirm('Stop monitoring "'+name+'"?')) return;
+  try { await api('DELETE', '/api/websites?id='+encodeURIComponent(id)); } catch (e) { alert(e.message); return; }
+  closeModal(); poll();
+}
+
+/* ---- detail windows ---- */
+let curSensors = {};
+function lineChart(points, hours, defs, unit){
+  if (!points.length) return '<div class="empty">No data for this period yet. SNMP numbers appear after the first successful checks.</div>';
+  const W = 840, H = 250, L = 52, R = 10, T = 12, B = 26;
+  const xmax = Date.now()/1000, xmin = xmax - hours*3600;
+  let top = 0;
+  points.forEach(p => defs.forEach(d => { const v = p[d.i]; if (v != null) top = Math.max(top, v * d.k); }));
+  const ymax = Math.max(top * 1.15, 1);
+  const x = t => L + (t-xmin)/(xmax-xmin)*(W-L-R), y = v => T + (1 - v/ymax)*(H-T-B);
+  let g = '';
+  for (let i = 0; i <= 4; i++){
+    const v = ymax*i/4, yy = y(v);
+    g += '<line class="ch-grid" x1="'+L+'" x2="'+(W-R)+'" y1="'+yy+'" y2="'+yy+'"/><text x="'+(L-6)+'" y="'+(yy+4)+'" text-anchor="end">'+fmtNum(v)+'</text>';
+  }
+  for (let i = 0; i <= 5; i++){
+    const t = xmin + (xmax-xmin)*i/5, dt = new Date(t*1000);
+    const lab = hours > 24 ? (pad(dt.getDate())+'/'+pad(dt.getMonth()+1)) : hm(t);
+    g += '<text x="'+x(t)+'" y="'+(H-8)+'" text-anchor="'+(i===0?'start':i===5?'end':'middle')+'">'+lab+'</text>';
+  }
+  let paths = '', dots = '';
+  defs.forEach(d => {
+    let path = '', pen = false;
+    points.forEach(p => {
+      const v = p[d.i];
+      if (v == null){ pen = false; return; }
+      path += (pen ? 'L' : 'M') + x(p[0]).toFixed(1) + ' ' + y(v*d.k).toFixed(1) + ' '; pen = true;
+      if (points.length <= 80) dots += '<circle class="ch-dot" cx="'+x(p[0]).toFixed(1)+'" cy="'+y(v*d.k).toFixed(1)+'" r="2"/>';
+    });
+    paths += '<path class="'+d.cls+'" d="'+path+'"/>';
+  });
+  const legend = '<div class="legend">' + defs.map(d => '<span><i style="background:var(--'+(d.cls === 'ch-line2' ? 'plot2' : 'plot')+')"></i>'+esc(d.label)+'</span>').join('') + '</div>';
+  return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="History">'+g+paths+dots+'<text x="'+L+'" y="'+(T+2)+'">'+esc(unit)+'</text></svg>' + legend;
+}
+function metricChart(points, hours, s){
+  if (s.type === 'snmp_if') return lineChart(points, hours, [{i:1, label:'Download', cls:'ch-line', k:1e-6}, {i:2, label:'Upload', cls:'ch-line2', k:1e-6}], 'Mbps');
+  if (s.type === 'snmp_sdwan') return lineChart(points, hours, [{i:1, label:'Latency', cls:'ch-line', k:1}, {i:3, label:'Jitter', cls:'ch-line2', k:1}], 'ms');
+  return lineChart(points, hours, [{i:1, label:s.name, cls:'ch-line', k:1}], (s.cfg && s.cfg.unit) || '');
+}
+async function loadChart(){
+  const box = $('#chartbox'); if (!box || !curSensor) return;
+  const sn = curSensors[curSensor];
+  try{
+    if (sn && sn.type && sn.type.indexOf('snmp_') === 0){
+      const h = await (await jget('/api/metrics?sensor='+encodeURIComponent(curSensor)+'&hours='+curHours)).json();
+      box.innerHTML = metricChart(h.points, curHours, sn);
+      $('#rup').textContent = '';
+    } else {
+      const h = await (await jget('/api/history?sensor='+encodeURIComponent(curSensor)+'&hours='+curHours)).json();
+      box.innerHTML = chart(h.points, curHours);
+      $('#rup').textContent = h.uptime == null ? '' : 'Success rate in range: ' + h.uptime.toFixed(2) + '%';
+    }
+  }catch(e){ if (e.message !== 'Signed out') box.innerHTML = '<div class="empty">Could not load history.</div>'; }
+}
+const rangeHtml = () => '<div class="range" id="range">' + [[1,'1 h'],[6,'6 h'],[24,'24 h'],[168,'7 days'],[720,'30 days']].map(r => '<button data-h="'+r[0]+'" aria-pressed="'+(r[0]===curHours)+'">'+r[1]+'</button>').join('') + '<span class="up num" id="rup"></span></div><div id="chartbox"></div>';
+function bindRange(){
+  $$('#range button').forEach(b => b.onclick = () => { curHours = Number(b.dataset.h); $$('#range button').forEach(x => x.setAttribute('aria-pressed', x === b)); loadChart(); });
+}
+async function saveAlarm(key){
+  try { await api('POST', '/api/settings', Object.assign({key}, readAlarm('al'))); $('#al-msg').textContent = 'Saved.'; poll(); }
+  catch (e) { $('#al-msg').style.color = 'var(--down-text)'; $('#al-msg').textContent = e.message; }
+}
+const alarmPanel = (key, o, showService) => alarmFields('al', o, showService) + '<div class="btns" style="display:flex;gap:10px;align-items:center;margin:-6px 0 14px"><button class="btn sm" id="al-save">Save alarm settings</button><span class="msg" id="al-msg"></span></div>';
+
+async function openDevice(id){
+  const r = await jget('/api/device?id='+encodeURIComponent(id));
+  if (!r.ok) return;
+  const d = await r.json();
+  curSensors = {}; d.sensors.forEach(x => curSensors[x.id] = x);
+  curSensor = d.sensors[0].id;
+  const pct = v => v == null ? '-' : v.toFixed(2) + '%';
+  const nowS = Date.now()/1000;
+  const snzNote = d.muted_until > nowS ? '<p class="hint" style="margin:0 0 8px">Alerts for this device are paused until <b>'+hm(d.muted_until)+'</b>. <button class="btn ghost sm" data-snooze="0">Resume now</button></p>' : '';
+  const isSn = x => x.type && x.type.indexOf('snmp_') === 0;
+  $('#card').innerHTML =
+    '<div class="card-h"><span class="chip s-'+d.status+'"><i></i>'+LABEL[d.status]+'</span><span style="color:var(--muted);display:flex">'+icon(d.kind)+'</span><h3 id="m-title">'+esc(d.site)+' / '+esc(d.name)+'</h3><span style="color:var(--muted)">'+esc(KIND_LABEL[d.kind]||d.kind)+' &middot; '+esc(d.host)+'</span><button class="x" id="mx">Close</button></div>' +
+    '<table class="sens"><thead><tr><th>Sensor</th><th>Status</th><th>Last result</th><th>Uptime 24 h</th><th>Uptime 7 d</th></tr></thead><tbody>' +
+    d.sensors.map((x, i) => '<tr data-sid="'+esc(x.id)+'" class="'+(i === 0 ? 'sel' : '')+'"><td>'+esc(x.name)+(isSn(x) ? ' <button class="btn danger sm" data-snmp-del="'+esc(x.id)+'" data-name="'+esc(x.name)+'" title="Stop this SNMP monitor">remove</button>' : '')+'</td><td><span class="chip s-'+x.status+'"><i></i>'+LABEL[x.status]+'</span></td><td class="num">'+(x.ms == null ? '' : Math.round(x.ms)+' ms &middot; ')+esc(x.detail || '')+'</td><td class="num">'+pct(x.up24)+'</td><td class="num">'+pct(x.up7)+'</td></tr>').join('') +
+    '</tbody></table>' +
+    rangeHtml() +
+    '<div class="snmpbar"><b>SNMP</b><span class="hint">'+(d.snmp ? 'Set up (' + (d.snmp.host ? esc(d.snmp.host)+', ' : '') + 'port '+esc(d.snmp.port)+', v'+esc(d.snmp.version)+'). The community string is kept on the server only.' : 'Not set up. Add it to see bandwidth in Mbps, CPU, memory and SD-WAN link health.')+'</span><button class="btn ghost sm" id="snmp-setup">'+(d.snmp ? 'Add / change SNMP monitors' : 'Set up SNMP')+'</button></div>' +
+    alarmPanel('dev:'+d.id, d, true) +
+    snzNote +
+    '<div class="snooze"><span>Pause alerts for (e.g. while you reboot it):</span>' + [30,60,240,1440].map(m => '<button class="btn ghost sm" data-snooze="'+m+'">'+(m < 60 ? m+' min' : m < 1440 ? (m/60)+' h' : '1 day')+'</button>').join('') + '</div>' +
+    (d.builtin ? '<p class="hint">This device is defined in config.json (edit it there).</p>'
+               : '<p style="display:flex;gap:10px"><button class="btn ghost sm" id="editdev">Edit device</button><button class="btn danger" data-deldev="'+esc(d.id)+'" data-name="'+esc(d.name)+'">Remove this device</button></p>');
+  $('#modal').classList.add('open');
+  $('#mx').focus(); $('#mx').onclick = closeModal;
+  bindAlarmBox('al'); $('#al-save').onclick = () => saveAlarm('dev:'+d.id);
+  $('#snmp-setup').onclick = () => openSnmpWizard(d);
+  $$('[data-snooze]').forEach(b => b.onclick = async () => {
+    try { await api('POST', '/api/devices/mute', {id: d.id, minutes: Number(b.dataset.snooze)}); await poll(); openDevice(d.id); } catch (e) { alert(e.message); }
+  });
+  if ($('#editdev')) $('#editdev').onclick = () => openDeviceForm(d);
+  $$('.sens tbody tr').forEach(tr => tr.onclick = () => { $$('.sens tbody tr').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); curSensor = tr.dataset.sid; loadChart(); });
+  bindRange(); loadChart();
+}
+async function removeSnmp(sid, name){
+  if (!confirm('Stop the SNMP monitor "'+name+'"?')) return;
+  try { await api('DELETE', '/api/snmp/sensor?id='+encodeURIComponent(sid)); } catch (e) { alert(e.message); return; }
+  await poll(); openDevice(sid.slice(0, sid.lastIndexOf('|')));
+}
+
+/* ---- SNMP setup wizard ---- */
+let snDisc = null, snDev = null;
+const snBody = () => ({id: snDev.id, community: $('#sn-comm').value.trim(), port: Number($('#sn-port').value) || 161, version: $('#sn-ver').value, host: $('#sn-host').value.trim()});
+function snMsg(t, bad){ const m = $('#sn-msg'); m.textContent = t; m.style.color = bad ? 'var(--down-text)' : 'var(--muted)'; }
+function openSnmpWizard(d){
+  snDev = d; snDisc = null;
+  $('#card').innerHTML =
+    '<div class="card-h"><span style="color:var(--muted);display:flex">'+icon(d.kind)+'</span><h3 id="m-title">SNMP for '+esc(d.name)+'</h3><span style="color:var(--muted)">'+esc(d.host)+'</span><button class="x" id="mx">Close</button></div>' +
+    '<p class="hint" style="margin-top:0">SNMP lets NetMon read bandwidth (Mbps), CPU, memory and SD-WAN link health from a firewall or switch. On the device, switch SNMP on and allow this PC (where NetMon runs) to read it. Use a long, hard-to-guess community string.</p>' +
+    '<div class="form" style="max-width:none"><div class="row3">' +
+      '<label>Community string<input type="password" id="sn-comm" autocomplete="off" placeholder="'+(d.snmp ? 'saved - leave empty to keep' : 'e.g. a long random word')+'"></label>' +
+      '<label>Port<input type="text" id="sn-port" value="'+esc(d.snmp ? d.snmp.port : 161)+'"></label>' +
+      '<label>Version<select id="sn-ver"><option value="2c">v2c (recommended)</option><option value="1">v1</option></select></label></div>' +
+    '<label>SNMP address - the firewall\'s <b>inside</b> IP (leave empty to use the device address above)<input type="text" id="sn-host" placeholder="e.g. 192.168.1.1" value="'+esc(d.snmp && d.snmp.host ? d.snmp.host : '')+'"></label>' +
+    '<div class="btns"><button class="btn ghost" id="sn-test">Test connection</button><button class="btn" id="sn-find">Find interfaces &amp; SD-WAN</button></div>' +
+    '<div id="sn-msg" class="hint" role="status"></div></div>' +
+    '<div id="sn-out"></div>' +
+    '<details class="adv"><summary>SNMP Explorer (advanced) - read any value from the device</summary>' +
+      '<div class="inl" style="flex-wrap:wrap;margin-top:10px"><input type="text" id="sn-ex-oid" style="width:260px" value="1.3.6.1.2.1.1"><button class="btn ghost sm" id="sn-ex-go">Read</button>' +
+      '<button class="btn ghost sm" data-exoid="1.3.6.1.2.1.2.2.1.2">Interfaces</button><button class="btn ghost sm" data-exoid="1.3.6.1.4.1.12356.101.4.1">FortiGate system</button><button class="btn ghost sm" data-exoid="1.3.6.1.4.1.12356.101.4.9">FortiGate SD-WAN</button></div>' +
+      '<div class="exout" id="sn-ex-out">Press Read. Up to 300 values are shown. Use this to check OIDs against what you see on the firewall.</div></details>';
+  $('#modal').classList.add('open');
+  if (d.snmp) $('#sn-ver').value = d.snmp.version;
+  $('#mx').onclick = () => openDevice(d.id);
+  $('#sn-test').onclick = snTest; $('#sn-find').onclick = snDiscover;
+  $('#sn-ex-go').onclick = () => snExplore($('#sn-ex-oid').value);
+  $$('[data-exoid]').forEach(b => b.onclick = () => { $('#sn-ex-oid').value = b.dataset.exoid; snExplore(b.dataset.exoid); });
+  $('#sn-comm').focus();
+}
+async function snTest(){
+  snMsg('Contacting the device (can take up to 10 seconds)...');
+  try { const i = await api('POST', '/api/snmp/test', snBody()); snMsg('Connected: ' + (i.name || '') + ' - ' + String(i.descr || '').slice(0, 90)); }
+  catch (e) { snMsg(e.message, true); }
+}
+async function snDiscover(){
+  snMsg('Reading interfaces and SD-WAN links (can take up to 30 seconds)...');
+  $('#sn-out').innerHTML = '';
+  try { renderSnDisc(await api('POST', '/api/snmp/discover', snBody())); snMsg(''); }
+  catch (e) { snMsg(e.message, true); }
+}
+async function snExplore(oid){
+  const out = $('#sn-ex-out'); out.textContent = 'Reading...';
+  try { const j = await api('POST', '/api/snmp/walk', Object.assign(snBody(), {oid: oid.trim()})); out.textContent = j.rows.length ? j.rows.map(r => r[0] + ' = ' + r[1]).join('\n') : 'Nothing found under this OID.'; }
+  catch (e) { out.textContent = e.message; }
+}
+function renderSnDisc(disc){
+  snDisc = disc;
+  const have = disc.have || [], info = disc.info || {};
+  const forti = /forti/i.test((info.descr || '') + ' ' + (info.name || ''));
+  let h = '<div class="snok">Connected to <b>'+esc(info.name || snDev.name)+'</b> &middot; '+esc(String(info.descr || '').slice(0, 90))+(info.uptime_days != null ? ' &middot; up '+esc(info.uptime_days)+' days' : '')+'</div>';
+  h += '<h4 class="snh">1. Interfaces - bandwidth (download / upload in Mbps)</h4><table class="sntab"><thead><tr><th></th><th>Interface</th><th>State</th><th>Speed</th></tr></thead><tbody>' +
+    disc.interfaces.map(i => {
+      const nm = 'IF ' + i.name, exists = have.indexOf(nm) >= 0;
+      const pre = !exists && i.oper === 'up' && i.type !== 24 && !/^lo/i.test(i.name);
+      return '<tr><td><input type="checkbox" class="sn-if" data-idx="'+esc(i.index)+'" data-name="'+esc(nm)+'" data-speed="'+esc(i.speed_mbps || 0)+'"'+(pre ? ' checked' : '')+(exists ? ' disabled' : '')+'></td><td>'+esc(i.name)+(i.alias ? ' <small>'+esc(i.alias)+'</small>' : '')+(exists ? ' <small>(already added)</small>' : '')+'</td><td>'+esc(i.oper)+'</td><td class="num">'+(i.speed_mbps ? esc(i.speed_mbps)+' Mbps' : '-')+'</td></tr>'; }).join('') +
+    '</tbody></table><label class="inl">Warn when a link is busier than <input type="text" id="sn-warnpct" value="80"> % of its speed</label>';
+  h += '<h4 class="snh">2. Health numbers (CPU, memory, sessions ...)</h4><table class="sntab"><thead><tr><th></th><th>What</th><th>Warn at</th><th>Alarm at</th></tr></thead><tbody>' +
+    disc.presets.map(p => {
+      const exists = have.indexOf(p.name) >= 0, pre = !exists && (p.key.indexOf('fg_') === 0 ? forti : (!forti && p.key === 'hr_cpu'));
+      return '<tr><td><input type="checkbox" class="sn-g" data-key="'+esc(p.key)+'"'+(pre ? ' checked' : '')+(exists ? ' disabled' : '')+'></td><td>'+esc(p.label)+(exists ? ' <small>(already added)</small>' : '')+'</td><td><input type="text" id="sn-gw-'+esc(p.key)+'" value="'+(p.warn == null ? '' : esc(p.warn))+'"></td><td><input type="text" id="sn-gc-'+esc(p.key)+'" value="'+(p.crit == null ? '' : esc(p.crit))+'"></td></tr>'; }).join('') +
+    '<tr><td><input type="checkbox" id="sn-cu"></td><td colspan="3"><span class="inl" style="margin:0;flex-wrap:wrap">Your own OID: name <input type="text" id="sn-cu-name" style="width:110px" placeholder="Temperature"> OID <input type="text" id="sn-cu-oid" style="width:230px" placeholder="1.3.6.1.4.1..."> unit <input type="text" id="sn-cu-unit" style="width:50px"> warn <input type="text" id="sn-cu-warn" style="width:50px"> alarm <input type="text" id="sn-cu-crit" style="width:50px"></span></td></tr></tbody></table>';
+  if (disc.sdwan){
+    const sw = disc.sdwan, def = sw.default.map;
+    const opts = (cur, none) => (none ? '<option value="">(not used)</option>' : '') + sw.cols.map(c => '<option value="'+c+'"'+(c === cur ? ' selected' : '')+'>column '+c+'</option>').join('');
+    h += '<h4 class="snh">3. SD-WAN links (health checks found on this firewall)</h4>' +
+      '<p class="hint" style="margin:0 0 8px">Tell NetMon which column is which, using the raw values below. Compare with <b>Network &gt; SD-WAN &gt; Performance SLAs</b> on the FortiGate. If a number looks wrong, change the column.</p>' +
+      '<div class="inl" style="flex-wrap:wrap">Name <select id="sd-m-name">'+opts(def.name, true)+'</select> State <select id="sd-m-state">'+opts(def.state, false)+'</select> Latency <select id="sd-m-latency">'+opts(def.latency, true)+'</select> Jitter <select id="sd-m-jitter">'+opts(def.jitter, true)+'</select> Packet loss <select id="sd-m-loss">'+opts(def.loss, true)+'</select></div>' +
+      '<div class="inl" id="sd-alive-wrap"></div>' +
+      '<table class="sntab"><thead><tr><th></th><th>Link</th><th>Values from the device</th></tr></thead><tbody id="sd-rows"></tbody></table>' +
+      '<label class="inl">Warn when latency is above <input type="text" id="sd-wl" value="150"> ms, or loss above <input type="text" id="sd-wp" value="2"> %</label>';
+  }
+  h += '<div class="btns" style="margin-top:16px;display:flex;gap:10px;align-items:center"><button class="btn" id="sn-add">Add selected monitors</button><span id="sn-addmsg" class="hint" role="status"></span></div>';
+  $('#sn-out').innerHTML = h;
+  if (disc.sdwan){ ['name','state','latency','jitter','loss'].forEach(k => $('#sd-m-'+k).onchange = renderSdRows); renderSdRows(); }
+  $('#sn-add').onclick = snAdd;
+}
+const sdMap = () => ({name: $('#sd-m-name').value, state: $('#sd-m-state').value, latency: $('#sd-m-latency').value, jitter: $('#sd-m-jitter').value, loss: $('#sd-m-loss').value});
+function renderSdRows(){
+  const sw = snDisc.sdwan, m = sdMap(), have = snDisc.have || [];
+  const states = []; sw.rows.forEach(r => { const v = r.cols[m.state]; if (v != null && states.indexOf(String(v)) < 0) states.push(String(v)); });
+  const prev = $('#sd-alive') ? $('#sd-alive').value : null;
+  const pick = prev !== null && states.indexOf(prev) >= 0 ? prev : (states.indexOf('0') >= 0 ? '0' : states[0]);
+  $('#sd-alive-wrap').innerHTML = 'The state value that means <b>alive</b> is <select id="sd-alive">' + states.map(v => '<option value="'+esc(v)+'"'+(v === pick ? ' selected' : '')+'>'+esc(v)+'</option>').join('') + '</select>';
+  $('#sd-rows').innerHTML = sw.rows.map(r => {
+    const nm = 'SD-WAN ' + (r.cols[m.name] != null ? r.cols[m.name] : r.index), exists = have.indexOf(nm) >= 0;
+    const raw = sw.cols.map(c => '<small>col '+c+': <b>'+esc(r.cols[c] == null ? '' : r.cols[c])+'</b></small>').join(' &middot; ');
+    return '<tr><td><input type="checkbox" class="sd-row" data-row="'+esc(r.index)+'" data-name="'+esc(nm)+'"'+(exists ? ' disabled' : ' checked')+'></td><td><b>'+esc(nm)+'</b>'+(exists ? ' <small>(already added)</small>' : '')+'</td><td>'+raw+'</td></tr>';
+  }).join('');
+}
+async function snAdd(){
+  const sensors = [], num = v => v === '' || v == null ? null : Number(v);
+  $$('.sn-if:checked').forEach(c => sensors.push({type:'snmp_if', name:c.dataset.name, ifindex:c.dataset.idx, speed_mbps:Number(c.dataset.speed) || 0, warn_pct:Number($('#sn-warnpct').value) || 80}));
+  $$('.sn-g:checked').forEach(c => { const p = snDisc.presets.find(x => x.key === c.dataset.key); sensors.push(Object.assign({}, p, {type:'snmp_gauge', warn:num($('#sn-gw-'+p.key).value), crit:num($('#sn-gc-'+p.key).value)})); });
+  if ($('#sn-cu').checked) sensors.push({type:'snmp_gauge', name:$('#sn-cu-name').value.trim(), oid:$('#sn-cu-oid').value.trim(), unit:$('#sn-cu-unit').value.trim(), scale:1, mode:'get', warn:num($('#sn-cu-warn').value), crit:num($('#sn-cu-crit').value)});
+  if (snDisc.sdwan){
+    const m = sdMap(), alive = $('#sd-alive') ? [$('#sd-alive').value] : [0];
+    $$('.sd-row:checked').forEach(c => sensors.push({type:'snmp_sdwan', name:c.dataset.name, table:snDisc.sdwan.default.table, row:c.dataset.row, map:m, alive,
+      warn_latency:num($('#sd-wl').value), warn_loss:num($('#sd-wp').value)}));
+  }
+  const msg = $('#sn-addmsg');
+  if (!sensors.length){ msg.style.color = 'var(--down-text)'; msg.textContent = 'Tick at least one thing to monitor.'; return; }
+  try {
+    const r = await api('POST', '/api/snmp/add', Object.assign(snBody(), {sensors}));
+    msg.style.color = 'var(--up)'; msg.textContent = 'Added ' + r.added + ' monitors. Bandwidth numbers appear after the second check.';
+    await poll(); setTimeout(() => openDevice(snDev.id), 900);
+  } catch (e) { msg.style.color = 'var(--down-text)'; msg.textContent = e.message; }
+}
+
+/* ---- Links & SD-WAN tab ---- */
+function renderLinks(){
+  const box = $('#linksbox'); if (!data) return;
+  const ifs = [], sds = [], gs = [];
+  sitesView().forEach(s => s.devices.slice().sort(cmpName).forEach(v => v.sensors.slice().sort(cmpName).forEach(x => {
+    if (x.type === 'snmp_if') ifs.push([s, v, x]); else if (x.type === 'snmp_sdwan') sds.push([s, v, x]); else if (x.type === 'snmp_gauge') gs.push([s, v, x]);
+  })));
+  if (!ifs.length && !sds.length && !gs.length){
+    box.innerHTML = '<div class="note"><b>No SNMP monitors yet.</b> Click a firewall or switch on the Overview tab, then press <b>Set up SNMP</b>. You will see link bandwidth in Mbps, SD-WAN health, CPU and memory here.</div>';
+    return;
+  }
+  const chipOf = x => '<span class="chip s-'+x.status+'"><i></i>'+LABEL[x.status]+'</span>';
+  const where = (s, v) => '<span class="ofc" data-office="'+esc(s.name)+'" title="See which area has a problem">'+esc(s.name)+'</span> / '+esc(v.name);
+  const tr = (v, cells) => '<tr class="linkrow" data-open="'+esc(v.id)+'">' + cells.map(c => '<td>'+c+'</td>').join('') + '</tr>';
+  let h = '';
+  if (ifs.length){
+    h += '<h3 style="margin:4px 0 10px">Link bandwidth</h3><div class="tablewrap"><table><thead><tr><th>Office / device</th><th>Interface</th><th>Status</th><th>Download</th><th>Upload</th><th>Link usage</th></tr></thead><tbody>' +
+      ifs.map(([s, v, x]) => {
+        const e = x.extra || {}, u = e.util;
+        const bar = u == null ? '<span class="hint">-</span>' : '<span class="bar '+(x.status === 'warn' ? 'warn' : '')+'"><i style="width:'+Math.min(100, u)+'%"></i></span>'+Math.round(u)+'%';
+        return tr(v, [where(s, v), esc(x.name.replace(/^IF /, '')), chipOf(x), '<span class="num">'+(e.v ? fmtBps(e.v[0]) : (x.detail && x.detail !== 'measuring...' ? esc(x.detail) : 'measuring...'))+'</span>', '<span class="num">'+(e.v ? fmtBps(e.v[1]) : '-')+'</span>', '<span class="num">'+bar+'</span>']);
+      }).join('') + '</tbody></table></div>';
+  }
+  if (sds.length){
+    h += '<h3 style="margin:22px 0 10px">SD-WAN link health</h3><div class="tablewrap"><table><thead><tr><th>Office / device</th><th>Link</th><th>State</th><th>Latency</th><th>Jitter</th><th>Packet loss</th></tr></thead><tbody>' +
+      sds.map(([s, v, x]) => {
+        const e = x.extra || {}, a = e.v || [];
+        const n = (val, u) => val == null ? '-' : fmtNum(val) + u;
+        return tr(v, [where(s, v), esc(x.name.replace(/^SD-WAN /, '')), (e.dead ? '<span class="chip s-down"><i></i>Dead</span>' : chipOf(x)), '<span class="num">'+n(a[0], ' ms')+'</span>', '<span class="num">'+n(a[2], ' ms')+'</span>', '<span class="num">'+n(a[1], ' %')+'</span>']);
+      }).join('') + '</tbody></table></div>';
+  }
+  if (gs.length){
+    h += '<h3 style="margin:22px 0 10px">Device health</h3><div class="tablewrap"><table><thead><tr><th>Office / device</th><th>What</th><th>Status</th><th>Value</th></tr></thead><tbody>' +
+      gs.map(([s, v, x]) => { const e = x.extra || {}; return tr(v, [where(s, v), esc(x.name), chipOf(x), '<span class="num">'+(e.v && e.v[0] != null ? fmtNum(e.v[0]) + esc(e.unit || '') : esc(x.detail || '-'))+'</span>']); }).join('') + '</tbody></table></div>';
+  }
+  box.innerHTML = h;
+}
+
+/* ---- user menu ---- */
+async function initUser(){
+  try {
+    const m = await (await jget('/api/me')).json(); ME = m;
+    $('#uname').innerHTML = esc(m.user) + '<span class="rolebadge">' + (m.role === 'admin' ? 'Admin' : 'Monitor only') + '</span>';
+    if (m.company) $('#company').textContent = m.company;
+    document.documentElement.classList.toggle('ro', m.role !== 'admin');
+    $('#u-users').hidden = m.role !== 'admin';
+  } catch (e) {}
+}
+let ME = null;
+$('#ubtn').onclick = e => { e.stopPropagation(); const dd = $('#udrop'); dd.hidden = !dd.hidden; $('#ubtn').setAttribute('aria-expanded', String(!dd.hidden)); };
+document.addEventListener('click', e => { if (!e.target.closest('.umenu')) $('#udrop').hidden = true; });
+async function signOut(){ try { await api('POST', '/api/logout'); } catch (e) {} location.href = '/login'; }
+$('#u-out').onclick = signOut;
+$('#u-users').onclick = () => { $('#udrop').hidden = true; openUsers(); };
+/* ---- users & company (administrators) ---- */
+function shrinkLogo(file){
+  return new Promise((ok, no) => {
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return no(new Error('Please choose a PNG, JPG, GIF or WEBP picture.'));
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { const k = Math.min(1, 256 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/png')); };
+    img.onerror = () => no(new Error('That picture could not be opened.'));
+    img.src = url;
+  });
+}
+async function openUsers(){
+  let list;
+  try { list = await (await jget('/api/users')).json(); } catch (e) { alert(e.message); return; }
+  const roleSel = (u, cur) => '<select data-urole="'+esc(u)+'"'+(u === list.me ? ' disabled title="You cannot change your own role"' : '')+'><option value="admin"'+(cur === 'admin' ? ' selected' : '')+'>Admin</option><option value="viewer"'+(cur === 'viewer' ? ' selected' : '')+'>Monitor only</option></select>';
+  $('#card').innerHTML = '<div class="card-h"><h3 id="m-title">Users &amp; company</h3><button class="x" id="mx">Close</button></div><div class="form">' +
+    '<h4 style="margin:0">Accounts</h4><p class="hint" style="margin:0"><b>Admin</b> can do everything, including adding devices and managing accounts. <b>Monitor only</b> can look at everything but change nothing.</p>' +
+    '<div>' + list.users.map(x => '<div class="urow"><span>'+esc(x.user)+(x.user === list.me ? ' <small>(you)</small>' : '')+'</span>'+roleSel(x.user, x.role)+'<button class="btn ghost sm" data-upw="'+esc(x.user)+'">Reset password</button>'+(x.user === list.me ? '<span></span>' : '<button class="btn danger sm" data-udel="'+esc(x.user)+'">Delete</button>')+'</div>').join('') + '</div>' +
+    '<h4 style="margin:10px 0 0">Add an account</h4>' +
+    '<label>User ID<input type="text" id="nu-user" autocomplete="off" autocapitalize="off" placeholder="e.g. rahul"></label>' +
+    '<label>Password (at least 8 characters)<input type="password" id="nu-pw" autocomplete="new-password"></label>' +
+    '<label>Access<select id="nu-role"><option value="viewer">Monitor only</option><option value="admin">Admin</option></select></label>' +
+    '<div class="btns"><button class="btn" id="nu-add">Add account</button></div>' +
+    '<h4 style="margin:14px 0 0">Company</h4>' +
+    '<label>Company name<input type="text" id="co-name" maxlength="80" value="'+esc(data.company || '')+'"></label>' +
+    '<div class="logoedit"><img id="co-img" alt="Logo" src="/logo.png?'+Date.now()+'"><div><button class="btn ghost sm" id="co-pick" type="button">Change logo...</button> <button class="btn ghost sm" id="co-rm" type="button">Remove logo</button><input type="file" id="co-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden></div></div>' +
+    '<div class="btns"><button class="btn" id="co-save">Save company</button></div>' +
+    '<div class="err" id="u-err" role="alert"></div></div>';
+  $('#modal').classList.add('open');
+  const err = $('#u-err'), say = (m, ok) => { err.style.color = ok ? 'var(--up)' : 'var(--down-text)'; err.textContent = m; };
+  $('#mx').onclick = closeModal;
+  const run = async (fn, okmsg) => { try { await fn(); if (okmsg) say(okmsg, true); } catch (e) { say(e.message); return false; } return true; };
+  $('#nu-add').onclick = async () => { if (await run(() => api('POST', '/api/users', {user: $('#nu-user').value, password: $('#nu-pw').value, role: $('#nu-role').value}))) openUsers(); };
+  $('#card').querySelectorAll('[data-urole]').forEach(s => s.onchange = async () => { await run(() => api('PUT', '/api/users?user='+encodeURIComponent(s.dataset.urole), {role: s.value})); openUsers(); });
+  $('#card').querySelectorAll('[data-upw]').forEach(b => b.onclick = async () => { const p = prompt('New password for ' + b.dataset.upw + ' (at least 8 characters). They will be signed out.'); if (p) await run(() => api('PUT', '/api/users?user='+encodeURIComponent(b.dataset.upw), {password: p}), 'Password changed for ' + b.dataset.upw + '.'); });
+  $('#card').querySelectorAll('[data-udel]').forEach(b => b.onclick = async () => { if (confirm('Delete the account "' + b.dataset.udel + '"?') && await run(() => api('DELETE', '/api/users?user='+encodeURIComponent(b.dataset.udel)))) openUsers(); });
+  let newLogo = null, rmLogo = false;
+  $('#co-pick').onclick = () => $('#co-file').click();
+  $('#co-file').onchange = async () => { const f = $('#co-file').files[0]; if (!f) return; try { newLogo = await shrinkLogo(f); rmLogo = false; $('#co-img').src = newLogo; say(''); } catch (e) { say(e.message); } };
+  $('#co-rm').onclick = () => { newLogo = null; rmLogo = true; $('#co-img').removeAttribute('src'); };
+  $('#co-save').onclick = async () => { if (await run(() => api('POST', '/api/brand', {company: $('#co-name').value, logo: newLogo, remove_logo: rmLogo}), 'Saved.')){ $('#company').textContent = $('#co-name').value.trim(); document.querySelectorAll('.brand img').forEach(i => { i.src = '/logo.png?' + Date.now(); }); poll(); } };
+}
+$('#u-pw').onclick = () => { $('#udrop').hidden = true; openPassword(); };
+function openPassword(){
+  $('#card').innerHTML = '<div class="card-h"><h3 id="m-title">Change password</h3><button class="x" id="mx">Close</button></div><div class="form">' +
+    '<label>Current password<input type="password" id="pw-old" autocomplete="current-password"></label>' +
+    '<label>New password (at least 8 characters)<input type="password" id="pw-new" autocomplete="new-password"></label>' +
+    '<label>Type the new password again<input type="password" id="pw-new2" autocomplete="new-password"></label>' +
+    '<div class="err" id="pw-err" role="alert"></div><div class="btns"><button class="btn" id="pw-save">Change password</button><button class="btn ghost" id="pw-cancel">Cancel</button></div></div>';
+  $('#modal').classList.add('open'); $('#pw-old').focus();
+  $('#mx').onclick = closeModal; $('#pw-cancel').onclick = closeModal;
+  $('#pw-save').onclick = async () => {
+    const err = $('#pw-err'); err.style.color = 'var(--down-text)';
+    if ($('#pw-new').value !== $('#pw-new2').value){ err.textContent = 'The two new passwords are different.'; return; }
+    try { await api('POST', '/api/password', {old: $('#pw-old').value, new: $('#pw-new').value}); err.style.color = 'var(--up)'; err.textContent = 'Password changed. Other devices were signed out.'; setTimeout(closeModal, 1500); }
+    catch (e) { err.textContent = e.message; }
+  };
+}
+function openWebsite(id){
+  const w = (data.websites || []).find(x => x.id === id);
+  if (!w) return;
+  curSensor = 'web|' + id;
+  const fact = (k, v) => '<div><small>'+k+'</small>'+v+'</div>';
+  $('#card').innerHTML =
+    '<div class="card-h"><span class="chip s-'+w.status+'"><i></i>'+LABEL[w.status]+'</span><span style="color:var(--muted);display:flex">'+icon('Website')+'</span><h3 id="m-title">'+esc(w.name)+'</h3><button class="x" id="mx">Close</button></div>' +
+    alarmPanel('web:'+w.id, w, false) +
+    '<div class="facts">' +
+      fact('Address', '<a href="'+esc(w.url)+'" target="_blank" rel="noopener">'+esc(w.url)+'</a>') + fact('Hosted on', serverCell(w)) + fact('IP address', esc(w.ip || '-')) +
+      fact('Last result', esc(w.detail || '-') + (w.ms != null ? ' &middot; '+Math.round(w.ms)+' ms' : '')) + fact('SSL certificate expires', sslCell(w)) +
+      (w.expect ? fact('Page must contain', esc(w.expect)) : '') + (w.note ? fact('Warning', '<span style="color:var(--warn)">'+esc(w.note)+'</span>') : '') +
+    '</div>' + rangeHtml() +
+    (w.builtin ? '<p class="hint">This website is defined in config.json.</p>' : '<p><button class="btn danger" data-del="'+esc(w.id)+'" data-name="'+esc(w.name)+'">Remove this website</button></p>');
+  $('#modal').classList.add('open');
+  $('#mx').focus(); $('#mx').onclick = closeModal;
+  bindAlarmBox('al'); $('#al-save').onclick = () => saveAlarm('web:'+w.id);
+  bindRange(); loadChart();
+}
+const AREA = {Firewall:'Firewall / internet', Router:'Network devices', Switch:'Network devices', AccessPoint:'Network devices', Server:'Servers', AD:'AD servers', PC:'PCs', Printer:'Printers', Camera:'Cameras', NAS:'Storage (NAS)', UPS:'Power (UPS)', Phone:'IP phones', Other:'Other devices'};
+function officeProblems(site){
+  const items = [];
+  site.devices.forEach(v => {
+    const area = AREA[v.kind] || 'Other devices';
+    if (v.status === 'down'){
+      items.push({sev:'down', area, name:v.name, what:'Not answering', why:(KIND_LABEL[v.kind] || v.kind)+' &middot; '+esc(v.host), since:v.since, attr:'data-open="'+esc(v.id)+'"'});
+      return;
+    }
+    v.sensors.forEach(x => {
+      if (x.status !== 'down' && x.status !== 'warn') return;
+      let a = area;
+      if (x.type === 'snmp_sdwan') a = 'SD-WAN links'; else if (x.type === 'snmp_if') a = 'Link bandwidth'; else if (x.type === 'snmp_gauge') a = 'Device health (CPU, memory)'; else if (x.type === 'http') a = 'Web services';
+      items.push({sev:x.status, area:a, name:v.name, what:x.name, why:esc(x.detail || ''), since:x.since || v.since, attr:'data-open="'+esc(v.id)+'"'});
+    });
+  });
+  (data.websites || []).forEach(w => {
+    if (w.server_site === site.name && (w.status === 'down' || w.status === 'warn'))
+      items.push({sev:w.status, area:'Websites', name:w.name, what:'Website', why:esc(w.status === 'down' ? (w.detail || 'not answering') : (w.note || 'Warning')), since:w.since, attr:'data-web="'+esc(w.id)+'"'});
+  });
+  return items;
+}
+function renderOfficeModal(){
+  const site = data.sites.find(s => s.name === curOffice);
+  if (!site){ closeModal(); return; }
+  const items = officeProblems(site), groups = {};
+  items.forEach(it => (groups[it.area] = groups[it.area] || []).push(it));
+  const worst = g => g.some(x => x.sev === 'down') ? 0 : 1;
+  const order = Object.keys(groups).sort((a, b) => worst(groups[a]) - worst(groups[b]) || a.localeCompare(b));
+  const nProb = site.devices.filter(v => v.status === 'down' || v.status === 'warn').length;
+  const body = items.length
+    ? '<p class="hint" style="margin:0 0 12px">'+items.length+(items.length === 1 ? ' problem' : ' problems')+' in <b>'+order.length+(order.length === 1 ? ' area' : ' areas')+'</b>. Click a line to open it.</p>' +
+      order.map(a => '<div class="agroup"><h4>'+esc(a)+' <span class="cnt">'+groups[a].length+'</span></h4>' +
+        groups[a].sort((x, y) => (x.sev === 'down' ? 0 : 1) - (y.sev === 'down' ? 0 : 1)).map(it =>
+          '<div class="prow s-'+it.sev+'" '+it.attr+' tabindex="0" role="button"><span class="dot"></span><span><b>'+esc(it.name)+'</b><span class="sn">'+esc(it.what)+'</span></span><span class="why">'+it.why+'</span><span class="since">'+(it.sev === 'down' ? 'down ' : 'issue ')+dur(data.now - it.since)+'</span></div>').join('') + '</div>').join('')
+    : '<div class="okbox"><b>No problems in this office.</b> Everything is working.</div>';
+  $('#card').innerHTML = '<div id="office-root"></div>' +
+    '<div class="card-h"><span class="chip s-'+site.status+'"><i></i>'+LABEL[site.status]+'</span><h3 id="m-title">'+esc(site.name)+'</h3><span style="color:var(--muted)">'+site.devices.length+(site.devices.length === 1 ? ' device' : ' devices')+(nProb ? ', '+nProb+' with problems' : '')+'</span><button class="x" id="office-share" style="margin-left:auto">Share</button><button class="x" id="mx">Close</button></div>' +
+    body +
+    '<h4 style="margin:18px 0 4px;font-size:12.5px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)">All devices in this office</h4>' +
+    site.devices.slice().sort(cmpName).map(v => '<div class="mini s-'+v.status+'" data-open="'+esc(v.id)+'" tabindex="0" role="button"><span class="dot"></span><span style="color:var(--muted);display:flex">'+icon(v.kind)+'</span><span>'+esc(v.name)+' <small>'+esc(KIND_LABEL[v.kind] || v.kind)+' &middot; '+esc(v.host)+'</small></span><span class="chip s-'+v.status+'"><i></i>'+LABEL[v.status]+'</span><small class="num">'+(v.ms == null ? '' : Math.round(v.ms)+' ms')+'</small></div>').join('');
+  $('#modal').classList.add('open');
+  $('#mx').onclick = closeModal;
+  $('#office-share').onclick = () => openShare('office', site.name, true);
+}
+function openOffice(name){ curOffice = name; renderOfficeModal(); }
+/* ---- share status (text + picture, with date and time) ---- */
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function fmtWhen(ts){
+  const d = new Date(ts * 1000), h = d.getHours();
+  let tz = ''; try { tz = d.toLocaleTimeString('en-US', {timeZoneName:'short'}).split(' ').pop(); } catch (e) {}
+  return pad(d.getDate()) + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() + ', ' + pad(h % 12 || 12) + ':' + pad(d.getMinutes()) + ' ' + (h < 12 ? 'AM' : 'PM') + (tz ? ' ' + tz : '');
+}
+const plain = h => { const t = document.createElement('textarea'); t.innerHTML = h; return t.value; };
+const STATE_TXT = {ok:'ALL GOOD', problem:'PROBLEM', checking:'CHECKING'};
+const STATE_ICO = {ok:'\u2705', problem:'\u26A0\uFE0F', checking:'\u23F3'};
+const STATE_COL = {ok:'#14803f', problem:'#c62828', checking:'#9a6700'};
+function officeModel(site){
+  const probs = officeProblems(site), unknown = site.devices.filter(v => v.status === 'unknown').length;
+  const webs = (data.websites || []).filter(w => w.server_site === site.name), sd = [];
+  site.devices.forEach(v => v.sensors.forEach(x => { if (x.type === 'snmp_sdwan') sd.push(x); }));
+  return {kind:'office', name:site.name, state: probs.length ? 'problem' : unknown ? 'checking' : 'ok', probs, devices:site.devices, webs, sd};
+}
+function allModel(){
+  const offices = sitesView().map(officeModel);
+  return {kind:'all', name:'All offices', state: offices.some(o => o.state === 'problem') ? 'problem' : offices.some(o => o.state === 'checking') ? 'checking' : 'ok', offices};
+}
+const probLine = it => it.name + ': ' + it.what + (it.why ? ' - ' + plain(it.why) : '') + ' (' + (it.sev === 'down' ? 'down ' : 'issue ') + dur(data.now - it.since) + ')';
+const areasOf = o => { const a = []; o.probs.forEach(p => { if (a.indexOf(p.area) < 0) a.push(p.area); }); return a; };
+function summaryLines(m){
+  const L = [];
+  if (m.kind === 'office'){
+    if (m.state === 'ok'){
+      L.push(m.devices.length === 1 ? 'The device is working fine.' : 'All ' + m.devices.length + ' devices are working fine.');
+      if (m.webs.length) L.push('Websites: ' + m.webs.filter(w => w.status === 'up').length + ' of ' + m.webs.length + ' working.');
+      if (m.sd.length) L.push('SD-WAN links: ' + m.sd.filter(x => x.status === 'up').length + ' of ' + m.sd.length + ' alive.');
+    } else if (m.state === 'problem'){
+      L.push(m.probs.length + (m.probs.length === 1 ? ' problem:' : ' problems:'));
+      m.probs.forEach(it => L.push('- ' + probLine(it)));
+    } else L.push('Still checking the devices...');
+  } else {
+    const n = m.offices.filter(o => o.state === 'ok').length;
+    L.push(n + ' of ' + m.offices.length + (m.offices.length === 1 ? ' office is' : ' offices are') + ' working fine.');
+    m.offices.forEach(o => L.push((o.state === 'ok' ? '[OK] ' : o.state === 'problem' ? '[!] ' : '[..] ') + o.name + ' - ' + (o.state === 'ok' ? 'all good' : o.state === 'problem' ? o.probs.length + (o.probs.length === 1 ? ' problem' : ' problems') + ' (' + areasOf(o).join(', ') + ')' : 'checking')));
+  }
+  return L;
+}
+function shareText(m, full){
+  const L = [(data.company || 'Network Monitor') + ' - Network Status', '', m.name + (m.kind === 'office' ? '' : '') + ': ' + STATE_TXT[m.state] + ' ' + STATE_ICO[m.state]];
+  summaryLines(m).forEach(l => L.push(l.replace(/^\[OK\] /, STATE_ICO.ok + ' ').replace(/^\[!\] /, STATE_ICO.problem + ' ').replace(/^\[\.\.\] /, STATE_ICO.checking + ' ')));
+  if (m.kind === 'all'){
+    const dc = data.devices, tot = dc.up + dc.warn + dc.down + dc.unknown, wc = data.website_counts || {up:0,warn:0,down:0,unknown:0}, wt = wc.up + wc.warn + wc.down + wc.unknown;
+    L.push('', 'Devices working: ' + dc.up + ' of ' + tot + (wt ? ' | Websites working: ' + wc.up + ' of ' + wt : '') + (data.uptime24 != null ? ' | Checks OK in 24 h: ' + data.uptime24.toFixed(2) + '%' : ''));
+  }
+  if (full){
+    (m.kind === 'office' ? [m] : m.offices).forEach(o => {
+      L.push('', o.name + ' - devices:');
+      o.devices.forEach(v => L.push((v.status === 'up' ? '\u2705' : v.status === 'warn' ? '\u26A0\uFE0F' : v.status === 'down' ? '\u274C' : '\u23F3') + ' ' + v.name + ' (' + (KIND_LABEL[v.kind] || v.kind) + ') - ' + LABEL[v.status]));
+    });
+  }
+  L.push('', 'As of: ' + fmtWhen(data.now));
+  return L.join('\n');
+}
+function loadImg(src){ return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
+function wrapText(ctx, text, maxW){
+  const words = String(text).split(' '), out = []; let cur = '';
+  words.forEach(w => { const t = cur ? cur + ' ' + w : w; if (ctx.measureText(t).width > maxW && cur){ out.push(cur); cur = w; } else cur = t; });
+  if (cur) out.push(cur);
+  return out;
+}
+async function drawCard(m){
+  const W = 1080, M = 56, F = 'Segoe UI, system-ui, Arial, sans-serif';
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = 2400;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#ffffff'; c.fillRect(0, 0, W, 2400);
+  c.fillStyle = '#f2c230'; c.fillRect(0, 0, W, 12);
+  let logo = null; try { logo = await loadImg('/logo.png'); } catch (e) {}
+  let x = M;
+  if (logo){ const h = 76, w = Math.round(logo.width * h / logo.height); c.drawImage(logo, M, 40, w, h); x = M + w + 22; }
+  c.fillStyle = '#16202a'; c.font = '700 30px ' + F; c.textBaseline = 'alphabetic';
+  c.fillText(data.company || 'Network Monitor', x, 80);
+  c.fillStyle = '#566a7e'; c.font = '600 17px ' + F; c.fillText('NETWORK STATUS REPORT', x, 108);
+  c.fillStyle = '#d7dfe8'; c.fillRect(M, 142, W - 2 * M, 2);
+  c.fillStyle = '#16202a'; c.font = '700 54px ' + F;
+  let y = 222; wrapText(c, m.name, W - 2 * M).forEach(l => { c.fillText(l, M, y); y += 62; });
+  y -= 20;
+  const label = STATE_TXT[m.state], col = STATE_COL[m.state];
+  c.font = '700 34px ' + F; const pw = c.measureText(label).width + 60;
+  c.fillStyle = col; c.beginPath(); c.roundRect ? c.roundRect(M, y, pw, 66, 33) : c.rect(M, y, pw, 66); c.fill();
+  c.fillStyle = '#ffffff'; c.fillText(label, M + 30, y + 46);
+  y += 66 + 50;
+  c.font = '400 28px ' + F;
+  let lines = 0, extra = 0;
+  summaryLines(m).forEach(l => {
+    const isOk = l.indexOf('[OK] ') === 0, isBad = l.indexOf('[!] ') === 0, isWait = l.indexOf('[..] ') === 0;
+    const text = l.replace(/^\[(OK|!|\.\.)\] /, '');
+    if (lines >= 9){ extra++; return; }
+    c.fillStyle = '#16202a';
+    let tx = M;
+    if (isOk || isBad || isWait){ c.fillStyle = isOk ? STATE_COL.ok : isBad ? STATE_COL.problem : STATE_COL.checking; c.beginPath(); c.arc(M + 9, y - 10, 9, 0, 6.2832); c.fill(); c.fillStyle = '#16202a'; tx = M + 32; }
+    wrapText(c, text, W - M - tx).forEach(w => { c.fillText(w, tx, y); y += 40; });
+    lines++;
+  });
+  if (extra){ c.fillStyle = '#566a7e'; c.fillText('+ ' + extra + ' more', M, y); y += 40; }
+  y += 24;
+  c.fillStyle = '#d7dfe8'; c.fillRect(M, y, W - 2 * M, 2); y += 52;
+  c.fillStyle = '#566a7e'; c.font = '600 20px ' + F; c.fillText('AS OF', M, y); y += 46;
+  c.fillStyle = '#16202a'; c.font = '700 38px ' + F; c.fillText(fmtWhen(data.now), M, y); y += 62;
+  c.fillStyle = '#8494a5'; c.font = '400 18px ' + F; c.fillText('Generated by ' + (data.company || 'NetMon') + ' Network Monitor' + (data.developer ? '   |   Developed by ' + data.developer : ''), M, y);
+  y += 40;
+  const out = document.createElement('canvas'); out.width = W; out.height = y;
+  const o = out.getContext('2d'); o.drawImage(cv, 0, 0);
+  o.strokeStyle = '#c4cfdb'; o.lineWidth = 2; o.strokeRect(1, 1, W - 2, y - 2);
+  return out;
+}
+let shareCtx = null;
+function openShare(kind, name, fromOffice){
+  shareCtx = {kind, name, full:false, from: fromOffice ? name : null, canvas:null};
+  renderShare();
+}
+async function renderShare(keepText){
+  const site = shareCtx.kind === 'office' ? data.sites.find(s => s.name === shareCtx.name) : null;
+  if (shareCtx.kind === 'office' && !site){ closeModal(); return; }
+  const m = shareCtx.kind === 'office' ? officeModel(site) : allModel();
+  const text = keepText !== undefined ? keepText : shareText(m, shareCtx.full);
+  shareCtx.model = m;
+  const canNative = !!navigator.share;
+  $('#card').innerHTML = '<div id="share-root"></div><div class="card-h"><h3 id="m-title">Share status - '+esc(m.name)+'</h3>' +
+    (shareCtx.from ? '<button class="x" id="sh-back" style="margin-left:auto">Back</button>' : '') + '<button class="x" id="mx"' + (shareCtx.from ? '' : '') + '>Close</button></div>' +
+    '<div class="sharebox"><img class="shimg" id="sh-img" alt="Status picture"><label class="inl" style="margin:0"><input type="checkbox" id="sh-full"'+(shareCtx.full ? ' checked' : '')+'> Include every device in the message</label>' +
+    '<textarea id="sh-text" spellcheck="false" aria-label="Message to share"></textarea>' +
+    '<div class="shbtns"><button class="btn" id="sh-copy">Copy message</button><button class="btn wa" id="sh-wa">WhatsApp</button><button class="btn ghost" id="sh-mail">Email</button><button class="btn ghost" id="sh-tg">Telegram</button>' +
+    (canNative ? '<button class="btn ghost" id="sh-native">Share...</button>' : '') +
+    '<button class="btn ghost" id="sh-dl">Download picture</button><button class="btn ghost" id="sh-print">Print / PDF</button><button class="btn ghost" id="sh-refresh" title="Use the newest data and time">Update time</button></div>' +
+    '<div class="msg" id="sh-msg" role="status"></div><p class="hint" style="margin:0">The date and time are when NetMon last checked. WhatsApp, Telegram and Email open in a new window and need internet on this PC; Copy, Download and Print work without it.</p></div>';
+  $('#sh-text').value = text;
+  $('#modal').classList.add('open');
+  const say = (t, bad) => { const e = $('#sh-msg'); e.style.color = bad ? 'var(--down-text)' : 'var(--up)'; e.textContent = t; };
+  $('#mx').onclick = closeModal;
+  if ($('#sh-back')) $('#sh-back').onclick = () => openOffice(shareCtx.from);
+  $('#sh-full').onchange = () => { shareCtx.full = $('#sh-full').checked; renderShare(); };
+  $('#sh-refresh').onclick = () => renderShare();
+  const body = () => $('#sh-text').value;
+  const subject = () => (data.company || 'Network Monitor') + ' - ' + m.name + ': ' + STATE_TXT[m.state];
+  $('#sh-copy').onclick = async () => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(body()); ok = true; } catch (e) { try { $('#sh-text').select(); ok = document.execCommand('copy'); } catch (x) {} }
+    say(ok ? 'Copied. Paste it anywhere.' : 'Could not copy. Select the text and press Ctrl+C.', !ok);
+  };
+  $('#sh-wa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(body()), '_blank', 'noopener');
+  $('#sh-tg').onclick = () => window.open('https://t.me/share/url?url=%20&text=' + encodeURIComponent(body()), '_blank', 'noopener');
+  $('#sh-mail').onclick = () => { location.href = 'mailto:?subject=' + encodeURIComponent(subject()) + '&body=' + encodeURIComponent(body()); };
+  const fileName = () => (m.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'status') + '-status-' + (() => { const d = new Date(data.now * 1000); return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()); })() + '.png';
+  $('#sh-dl').onclick = () => { if (!shareCtx.canvas){ say('Picture is still being made...', true); return; } shareCtx.canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = fileName(); document.body.appendChild(a); a.click(); a.remove(); say('Picture saved: ' + fileName()); }); };
+  $('#sh-print').onclick = () => {
+    if (!shareCtx.canvas){ say('Picture is still being made...', true); return; }
+    const w = window.open('', '_blank');
+    if (!w){ say('Allow pop-ups to print, or use Download picture.', true); return; }
+    w.document.write('<!doctype html><title>'+esc(m.name)+' status</title><style>body{margin:0}img{width:100%}@page{margin:10mm}</style><img src="'+shareCtx.canvas.toDataURL('image/png')+'">');
+    w.document.close(); setTimeout(() => w.print(), 400);
+  };
+  if (canNative) $('#sh-native').onclick = async () => {
+    try {
+      const blob = await new Promise(r => shareCtx.canvas.toBlob(r)), file = new File([blob], fileName(), {type:'image/png'});
+      const data_ = {title: subject(), text: body()};
+      if (navigator.canShare && navigator.canShare({files:[file]})) data_.files = [file];
+      await navigator.share(data_);
+    } catch (e) {}
+  };
+  try { const cv = await drawCard(m); shareCtx.canvas = cv; const img = $('#sh-img'); if (img) img.src = cv.toDataURL('image/png'); } catch (e) { say('Could not make the picture.', true); }
+}
+function closeModal(){ $('#modal').classList.remove('open'); curOffice = null; }
+$('#modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal();
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && (e.target.dataset.office || e.target.dataset.open || e.target.dataset.web) && !arrange && !e.target.classList.contains('dev')){ e.preventDefault(); e.target.click(); return; }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('dev') && !arrange){ e.preventDefault(); openDevice(e.target.dataset.id); }
+});
+
+/* ---- clicks ---- */
+document.addEventListener('click', e => {
+  const t = e.target;
+  const sdl = t.closest('[data-snmp-del]'); if (sdl){ e.stopPropagation(); removeSnmp(sdl.dataset.snmpDel, sdl.dataset.name); return; }
+  const tabBtn = t.closest('[data-tab]');  if (tabBtn){ setTab(tabBtn.dataset.tab); return; }
+  const shr = t.closest('[data-share]');   if (shr){ e.stopPropagation(); openShare('office', shr.dataset.share); return; }
+  if (t.closest('#shareall')){ openShare('all', 'All offices'); return; }
+  const ofc = t.closest('[data-office]');  if (ofc && !arrange){ openOffice(ofc.dataset.office); return; }
+  const opn = t.closest('[data-open]');    if (opn){ openDevice(opn.dataset.open); return; }
+  const bell = t.closest('[data-bell]');   if (bell){ e.stopPropagation(); toggleBell(bell.dataset.bell); return; }
+  const mv = t.closest('[data-mv]');       if (mv){ const row = mv.closest('.dev'); moveDeviceStep(row.dataset.site, row.dataset.id, Number(mv.dataset.mv)); return; }
+  const ms = t.closest('[data-msite]');    if (ms){ moveSiteStep(ms.dataset.msite, Number(ms.dataset.d)); return; }
+  const dd = t.closest('[data-deldev]');   if (dd){ deleteDevice(dd.dataset.deldev, dd.dataset.name); return; }
+  const del = t.closest('[data-del]');     if (del){ deleteWebsite(del.dataset.del, del.dataset.name); return; }
+  if (t.closest('#adddev')){ openDeviceForm(null); return; }
+  if (t.closest('#addweb')){ openAddWebsite(); return; }
+  const wr = t.closest('[data-web]');      if (wr){ openWebsite(wr.dataset.web); return; }
+  const el = t.closest('[data-id]');
+  if (el && (el.classList.contains('dev') || el.closest('#strip'))){
+    if (el.classList.contains('dev') && arrange) return;
+    const id = el.dataset.id;
+    if (id.indexOf('web:') === 0) openWebsite(id.slice(4)); else openDevice(id);
+  }
+});
+
+/* ---- full screen / TV mode ---- */
+let wakeLock = null;
+const inFsApi = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+async function setFs(){
+  const on = inFsApi() || (window.innerHeight >= screen.height - 2 && window.innerWidth >= screen.width - 2) || /[?&]tv\b/.test(location.search);
+  document.documentElement.classList.toggle('tv', on);
+  $('#fs').textContent = inFsApi() ? 'Exit full screen' : 'Full screen';
+  try {
+    if (on && !wakeLock && navigator.wakeLock){ wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    else if (!on && wakeLock){ await wakeLock.release(); wakeLock = null; }
+  } catch (e) {}
+}
+$('#fs').onclick = () => {
+  if (inFsApi()){ (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+  const el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!f){ alert('This browser cannot go full screen from the button. Press F11 instead.'); return; }
+  const r = f.call(el); if (r && r.catch) r.catch(() => alert('Full screen was blocked. Press F11 instead.'));
+};
+['fullscreenchange', 'webkitfullscreenchange', 'resize'].forEach(ev => window.addEventListener(ev, setFs));
+document.addEventListener('keydown', e => {
+  if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName || '')) $('#fs').click();
+});
+setFs();
+setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString(); }, 1000);
+setInterval(poll, 5000);
+setInterval(() => { if (tab === 'alarms') loadAlarms(); }, 10000);
+if (location.protocol === 'file:') { $('#conn').innerHTML = 'You opened this file directly, so it cannot show data. Start NetMon (double-click <b>start.bat</b>), then open <b>http://localhost:8080</b> in your browser.'; }
+if (location.hash === '#websites') setTab('websites');
+if (location.hash === '#links') setTab('links');
+initUser();
+if (location.hash === '#password') setTimeout(openPassword, 400);
+poll().then(() => { if (location.hash === '#add-device' && data) openDeviceForm(null); });
+</script>
+</body>
+</html>
